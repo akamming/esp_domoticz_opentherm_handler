@@ -46,6 +46,9 @@
     </div>
     <div class="outer_frame">
         <p>Device Config</p>
+        <br /><b>WiFi</b><br />
+        SSID <input type="text" class="user_input" id="wifissid" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)"><br />
+        Password <input type="password" class="user_input" id="wifipass" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)"><br />
         <br /><b>MQTT</b><br />
         <label><input type="checkbox" name="mqttenabled" id="mqttenabled" onchange="onmqttenabledchanged()">Enabled</label><br />
         Server <input type="text" class="hn_input" id="mqttserver" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled><br />
@@ -212,6 +215,8 @@
                     document.getElementById('usemqttauthentication').checked = json.usemqttauthentication;
                     document.getElementById('mqttuser').value = json.mqttuser;
                     document.getElementById('mqttpass').value = json.mqttpass;
+                    document.getElementById('wifissid').value = json.wifissid;
+                    document.getElementById('wifipass').value = json.wifipass;
                     document.getElementById('mqttinsidetemptopic').value = json.mqtttemptopic;
                     document.getElementById('mqttoutsidetemptopic').value = json.mqttoutsidetemptopic;
                     document.getElementById('mqttretained').checked = json.mqttretained;
@@ -279,6 +284,8 @@
             obj.mqttport = +document.getElementById('mqttport').value;
             obj.mqttuser = document.getElementById('mqttuser').value;
             obj.mqttpass = document.getElementById('mqttpass').value;
+            obj.wifissid = document.getElementById('wifissid').value;
+            obj.wifipass = document.getElementById('wifipass').value;
             obj.mqtttemptopic = insideTempTopic;
             obj.mqttoutsidetemptopic = outsideTempTopic;
             obj.mqttretained = document.getElementById('mqttretained').checked;

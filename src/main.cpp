@@ -2,7 +2,7 @@
 Domoticz_openterm_handler, based on  OpenTherm Master Communication Example from Ihor Melnyk
 By: Arnold Kamminga
 Date: May 14th , 2021
-Uses the WiFiManager from tzapu to configure wifi connection
+Starts an open hotspot with captive portal (settings page) if the wifi connection fails
 Uses the OpenTherm library from ihormelyk to communicate with boiler
 Open serial monitor at 115200 baud to see output.
 Hardware Connections (OpenTherm Adapter (http://ihormelnyk.com/pages/OpenTherm) to Arduino/ESP8266):
@@ -19,7 +19,6 @@ Hardware Connections (OpenTherm Adapter (http://ihormelnyk.com/pages/OpenTherm) 
 #include <ESP8266WebServer.h>     //Local Webserver for receiving http commands
 #include <ESP8266mDNS.h>          // To respond on hostname as well
 #include <DNSServer.h>            //Local DNS Server used for redirecting all requests to the configuration portal
-#include <WiFiManager.h>          //https://github.com/tzapu/WiFiManager WiFi Configuration Magic
 #include <OneWire.h>              // One Wire bus  by Jim Studt
 #include <DallasTemperature.h>    // temperature sensors by mile burton
 #include <ArduinoOTA.h>           // OTA updates
@@ -44,6 +43,9 @@ Hardware Connections (OpenTherm Adapter (http://ihormelnyk.com/pages/OpenTherm) 
 #define MQTT_QOS_STATE 0
 #define ENABLE_WIFI_RSSI_RECONNECT 0
 #define OTA_PASSWORD "domesphelper"
+
+const unsigned long WIFI_CONNECT_TIMEOUT_MS = 10000UL;
+const unsigned long WIFI_RETRY_INTERVAL_MS = 30000UL;
 
 #if ENABLE_WIFI_RSSI_RECONNECT
 const long WIFI_RSSI_RECONNECT_THRESHOLD_DBM = -75;
@@ -388,6 +390,9 @@ File fsUploadFile;
 
 // objects to be used by program
 ESP8266WebServer server(httpport);    //Web server object. Will be listening in port 80 (default for HTTP)
+DNSServer dnsServer;
+bool apMode = false;
+unsigned long lastWifiRetryMillis = 0;
 OneWire oneWire(14);                  // for OneWire Bus. Data wire is connected to 14 pin on the OpenTherm Shield (Temperature sensor)
 DallasTemperature sensors(&oneWire);  // for the temp sensor on one wire bus
 OpenTherm ot(4,5);                    // pin number for opentherm adapter connection, 2/3 for Arduino, 4/5 for ESP8266 (D2), 21/22 for ESP32
@@ -593,8 +598,12 @@ void SendHTTP(String command, String result) {
 
 void handleResetWifiCredentials() {
   Info("Resetting Wifi Credentials");
-  WiFiManager wifiManager;
-  wifiManager.resetSettings();
+  wifissid = "";
+  wifipass = "";
+  SaveConfig();
+  WiFi.persistent(true);
+  WiFi.disconnect(true);
+  WiFi.persistent(false);
   SendHTTP("ResetWifiCredentials","OK");
   delay(500);
 
@@ -776,6 +785,9 @@ void handleGetConfig()
   if(json["mqttpass"].is<const char*>()) {
     json["mqttpass"] = "*****";
   }
+  if(json["wifipass"].is<const char*>()) {
+    json["wifipass"] = "*****";
+  }
   
   // Add runtime info
   json["heap"] = ESP.getFreeHeap();
@@ -798,6 +810,7 @@ void handleConfigJsonFile() {
       if (!error) {
         // Mask the password
         json["mqttpass"] = "*****";
+        json["wifipass"] = "*****";
         char buf[2048];
         serializeJsonPretty(json, buf, sizeof(buf));
         server.send(200, "application/json", buf);
@@ -843,6 +856,14 @@ void handleSaveConfig() {
 
     if (json["mqttpass"]!="*****") {
       mqttpass=json["mqttpass"].as<String>();
+    }
+
+    if (json["wifissid"].is<const char*>() ) {
+      wifissid=json["wifissid"].as<String>();
+    }
+
+    if (json["wifipass"].is<const char*>() && json["wifipass"]!="*****") {
+      wifipass=json["wifipass"].as<String>();
     }
 
     if (json["mqtttemptopic"].is<const char*>() ) {
@@ -992,6 +1013,12 @@ void handleDelete() {
 void handleNotFound()
 {
   Info("HandleNotFound: " + server.uri());
+  // captive portal: send every unknown request (and the root) to the settings page
+  if (apMode && (server.uri() == "/" || !LittleFS.exists(server.uri()))) {
+    server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/settings.html", true);
+    server.send(302, "text/plain", "");
+    return;
+  }
   // first, try to serve the requested file from flash
   if (!serveFile(server.uri().c_str()))
   {
@@ -1053,6 +1080,8 @@ void readConfig()
         mqttport = json["mqttport"].is<int>() ? json["mqttport"].as<int>() : DEFAULT_MQTTPORT;
         mqttuser = json["mqttuser"].is<String>() ? json["mqttuser"].as<String>() : String(DEFAULT_MQTTUSER);
         mqttpass = json["mqttpass"].is<String>() ? json["mqttpass"].as<String>() : String(DEFAULT_MQTTPASS);
+        wifissid = json["wifissid"].is<String>() ? json["wifissid"].as<String>() : String("");
+        wifipass = json["wifipass"].is<String>() ? json["wifipass"].as<String>() : String("");
         mqttpersistence = json["mqttretained"].is<bool>() ? json["mqttretained"].as<bool>() : DEFAULT_MQTTPERSISTENCE;
         mqtttemptopic = json["mqtttemptopic"].is<String>() ? json["mqtttemptopic"].as<String>() : String(DEFAULT_MQTTTEMP_TOPIC);
         mqttoutsidetemptopic = json["mqttoutsidetemptopic"].is<String>() ? json["mqttoutsidetemptopic"].as<String>() : String(DEFAULT_MQTTOUTSIDETEMP_TOPIC);
@@ -1104,6 +1133,8 @@ void readConfig()
   mqttport = DEFAULT_MQTTPORT;
   mqttuser = DEFAULT_MQTTUSER;
   mqttpass = DEFAULT_MQTTPASS;
+  wifissid = "";
+  wifipass = "";
   mqttpersistence = DEFAULT_MQTTPERSISTENCE;
   mqtttemptopic = DEFAULT_MQTTTEMP_TOPIC;
   mqttoutsidetemptopic = DEFAULT_MQTTOUTSIDETEMP_TOPIC;
@@ -1143,6 +1174,8 @@ void SaveConfig()
   json["mqttport"] = mqttport;
   json["mqttuser"] = mqttuser;
   json["mqttpass"] = mqttpass;
+  json["wifissid"] = wifissid;
+  json["wifipass"] = wifipass;
   json["mqttretained"] = mqttpersistence;
   json["mqtttemptopic"] = mqtttemptopic;
   json["mqttoutsidetemptopic"] = mqttoutsidetemptopic;
@@ -2777,6 +2810,38 @@ bool PublishAllMQTTSensors()
 }
 
 
+void connectWifiOrStartAP()
+{
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.hostname(host.c_str());
+  if (wifissid.length() > 0) {
+    WiFi.begin(wifissid.c_str(), wifipass.c_str());
+  } else {
+    WiFi.begin(); // fall back on credentials previously stored in flash
+  }
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < WIFI_CONNECT_TIMEOUT_MS) {
+    delay(250);
+    ESP.wdtFeed();
+  }
+  if (WiFi.status() == WL_CONNECTED) {
+    return;
+  }
+
+  Serial.println("WiFi connection failed, starting open hotspot");
+  if (!WiFi.mode(WIFI_AP_STA) || !WiFi.softAP("domesphelper")) {
+    Serial.println("Failed to start WiFi hotspot");
+    return;
+  }
+  dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
+  if (!dnsServer.start(53, "*", WiFi.softAPIP())) {
+    Serial.println("Failed to start captive portal DNS");
+  }
+  apMode = true;
+  lastWifiRetryMillis = millis();
+}
+
 // The setup code
 void setup()
 {
@@ -2793,11 +2858,8 @@ void setup()
   }
   //end read
   
-  // Handle Wifi connection by wifi manager
-  WiFiManager wifiManager;
-  wifiManager.setHostname(host.c_str());
-  wifiManager.setConnectTimeout(180);
-  wifiManager.autoConnect("Thermostat");
+  // Connect to wifi, or start the open hotspot with captive portal
+  connectWifiOrStartAP();
 
   // start NTP client
   timeClient.begin();
@@ -2810,6 +2872,8 @@ void setup()
   Serial.println(WiFi.localIP());  //Print the local IP to access the server
 
   // Register commands on webserver
+  server.on("/generate_204", handleNotFound);
+  server.on("/hotspot-detect.html", handleNotFound);
   server.on("/ResetWifiCredentials", handleResetWifiCredentials);
   server.on("/GetSensors",handleGetSensors);
   server.on("/info", handleGetInfo);
@@ -3059,6 +3123,27 @@ void loop()
     handleOpenTherm();
 
     //Handle incoming webrequests
+    if (apMode) {
+      if (WiFi.status() == WL_CONNECTED) {
+        if (WiFi.softAPdisconnect(true)) {
+          dnsServer.stop();
+          apMode = false;
+          Serial.println("WiFi connected, hotspot stopped");
+        } else {
+          Serial.println("Failed to stop WiFi hotspot");
+        }
+      } else {
+        dnsServer.processNextRequest();
+        if (millis() - lastWifiRetryMillis >= WIFI_RETRY_INTERVAL_MS) {
+          lastWifiRetryMillis = millis();
+          if (wifissid.length() > 0) {
+            WiFi.begin(wifissid.c_str(), wifipass.c_str());
+          } else if (WiFi.SSID().length() > 0) {
+            WiFi.begin();
+          }
+        }
+      }
+    }
     server.handleClient();
 
     // handle MQTT

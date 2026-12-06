@@ -92,7 +92,7 @@ Managing the device (are used by the UI):
 - http://domesphelper/getconfig retrieves the configuration file (e.g. with MQTT settings)
 - http://domesphelper/saveconfig stores the configuration file (e.g. with MQTT settings) and reboot
 - http://domesphelper/removeconfig deletes the config
-- http://domesphelper/ResetWifiCredentials will clear wifi credentials and reboots the device, making the wifimanager portal to re-appear so you can add new WIFI connection settings
+- http://domesphelper/ResetWifiCredentials will clear wifi credentials and reboots the device, making the "domesphelper" hotspot appear so you can enter new WIFI connection settings
 - http://domesphelper/reset reboots the device
 
 ## support MQTT commands
@@ -186,9 +186,10 @@ When you upload new code (using PlatformIO), all files in the `data` directory w
 
 ### First Time setup
 For connecting to wifi:
-- on your laptop/PC: connect to a WiFi Access Point called "Thermostat"
-- browse to http://192.168.4.1
-- follow instructions to connect the ESP to correct WiFi network
+- if the device cannot connect to wifi it starts an open hotspot called "domesphelper"
+- the device continues trying to connect in the background; the hotspot stops when WiFi connects
+- on your laptop/PC: connect to that hotspot; the captive portal opens the settings page (or browse to http://192.168.4.1/settings.html)
+- enter the SSID and password of your WiFi network under "WiFi" and save; the device reboots and connects
 - After the ESP is connected, connect to your normal Wifi Access Point again 
 - Enter http://domesphelper.local, http://domesphelper or http://domesphelper.home  (whatever your local domain is in your network) in your browser to connect to the device. 
 - Optional (if you didn't use the OTA FS uploader) If all went correct you should now see a "File not found" error including some buttons to upload files (go to next step), on that page: Upload index.html, settings.html, index.css and favicon.ico
@@ -284,6 +285,8 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
 - `mqttport` (integer): MQTT broker port (default: 1883)
 - `mqttuser` (string): MQTT username (if authentication enabled)
 - `mqttpass` (string): MQTT password (if authentication enabled)
+- `wifissid` (string): WiFi network name
+- `wifipass` (string): WiFi password (masked as `*****` when shown)
 - `mqttretained` (boolean): Enable/disable retained MQTT messages
 - `mqtttemptopic` (string): MQTT topic for room temperature sensor (leave empty to use internal DS18B20)
 - `mqttoutsidetemptopic` (string): MQTT topic for outside temperature sensor (leave empty to use boiler-reported temperature)
