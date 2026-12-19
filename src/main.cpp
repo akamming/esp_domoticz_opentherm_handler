@@ -268,6 +268,7 @@ float mqttOutsideTemperature = 99;
 // return values from boiler
 float dhw_Temperature = 0;
 float boiler_Temperature = 0;
+bool boilerTemperatureValid = false;
 float return_Temperature = 0;
 float OT_outside_Temperature = 0;
 float modulation = 0;
@@ -358,7 +359,6 @@ unsigned long t_last_outside_temp_update = 0;
 unsigned long t_last_outsidetempreceived=0; // Time when last MQTT temp was received
 unsigned long t_save_config; // timestamp for delayed save
 unsigned long t_last_mqtt_try_connect = millis()-MQTTConnectTimeoutInMillis; // the last time we tried to connect to mqtt server
-unsigned long heatingOffConditionStart = 0; // Timestamp when heating off condition was first met
 unsigned long coolingOffConditionStart = 0; // Timestamp when cooling off condition was first met
 bool ClimateConfigSaved=true;
 float insideTempAt[60];
@@ -370,6 +370,8 @@ bool mqttConnectionLostLogged = false;
 bool wifiConnectionLostLogged = false;
 bool insideTemperatureReceived = false;
 bool outsideTemperatureReceived = false;
+bool localTemperatureValid = false;
+bool boilerOutsideTemperatureValid = false;
 bool OTAUpdateInProgress = false;
 int sensorIndex = 0;
 bool isPublishingAllSensors = false;
@@ -1231,10 +1233,15 @@ void SaveConfig()
 }
 
 // not defined  in opentherm lib, so declaring local
-float getOutsideTemperature() {
+bool getOutsideTemperature(float& temperature) {
   unsigned long response = ot.sendRequest(ot.buildRequest(OpenThermRequestType::READ, OpenThermMessageID::Toutside, 0));
-  float temp = ot.isValidResponse(response) ? ot.getFloat(response) : 0;
-  return round(temp * 10.0) / 10.0; // round to 1 decimal place
+  if (!ot.isValidResponse(response) ||
+      ot.getMessageType(response) != OpenThermMessageType::READ_ACK ||
+      ot.getDataID(response) != OpenThermMessageID::Toutside) {
+    return false;
+  }
+  temperature = round(ot.getFloat(response) * 10.0) / 10.0;
+  return true;
 }
 
 float getDHWFlowrate() {
@@ -1406,7 +1413,7 @@ void UpdatePID(float setpoint,float temperature)
   Info("PID Mode, PID=("+String(P)+","+String(I)+","+String(D)+"), total: "+String(P+I+D));
 }
 
-float GetBoilerSetpointFromOutsideTemperature(float CurrentInsideTemperature, float CurrentOutsideTemperature) 
+float GetBoilerSetpointFromOutsideTemperature(float CurrentInsideTemperature, float CurrentOutsideTemperature, bool useRoomCompensation)
 {
   float MaxYDelta=BoilerTempAtMinus10-BoilerTempAtPlus20; // boilertemp at -10 minus boilertemp at +20
   float MaxXDelta=30;                                     // 20 - (-10)=30
@@ -1417,7 +1424,7 @@ float GetBoilerSetpointFromOutsideTemperature(float CurrentInsideTemperature, fl
   float TargetTemperature=ExtraCurvature+TargetTemperatureWithoutCurvature;
 
   //Apply reference room compensation
-  if (ReferenceRoomCompensation > 0) {
+  if (useRoomCompensation && ReferenceRoomCompensation > 0) {
     if (BidirectionalReferenceRoomCompensation || CurrentInsideTemperature < climate_SetPoint) {
       TargetTemperature += (climate_SetPoint - CurrentInsideTemperature) * ReferenceRoomCompensation;
     }
@@ -1434,13 +1441,75 @@ float GetBoilerSetpointFromOutsideTemperature(float CurrentInsideTemperature, fl
   return TargetTemperature;
 }
 
+bool selectOutsideTemperature()
+{
+  if (mqttoutsidetemptopic.length() > 0 && networkReady() && outsideTemperatureReceived &&
+      millis() - t_last_outsidetempreceived <= MQTTTemperatureTimeoutInMillis) {
+    outside_Temperature = mqttOutsideTemperature;
+    return true;
+  }
+  if (boilerOutsideTemperatureValid) {
+    outside_Temperature = OT_outside_Temperature;
+    return true;
+  }
+  return false;
+}
+
 void handleClimateProgram()
 {
-  float  roomTemperature;
+  float roomTemperature;
+  bool roomTemperatureValid;
   if (mqtttemptopic.length()==0) { // use internal temp
     roomTemperature=currentTemperature; // use internal temp sensor
+    roomTemperatureValid=localTemperatureValid;
   } else {
     roomTemperature=mqttTemperature;
+    roomTemperatureValid=insideTemperatureReceived &&
+                         millis()-t_last_tempreceived <= MQTTTemperatureTimeoutInMillis;
+  }
+
+  bool climateDisabled = climate_Mode.equals("off") || Holiday_Mode;
+  bool weatherActive = !climateDisabled && Weather_Dependent_Mode;
+  bool outsideValid = selectOutsideTemperature();
+
+  enum class ClimateFallback { None, NoOutside, WeatherOnly, NoLocalRoom };
+  ClimateFallback fallback = ClimateFallback::None;
+  if (weatherActive && !outsideValid) {
+    fallback = ClimateFallback::NoOutside;
+  } else if (weatherActive && !roomTemperatureValid) {
+    fallback = ClimateFallback::WeatherOnly;
+  } else if (mqtttemptopic.length() == 0 && !roomTemperatureValid) {
+    fallback = ClimateFallback::NoLocalRoom;
+  }
+  static ClimateFallback lastFallback = ClimateFallback::None;
+  if (fallback != lastFallback) {
+    if (fallback == ClimateFallback::NoOutside) {
+      Error("Weather control stopped: no valid outside temperature");
+    } else if (fallback == ClimateFallback::WeatherOnly) {
+      Info("No valid room temperature: using weather control without room compensation");
+    } else if (fallback == ClimateFallback::NoLocalRoom) {
+      Error("Climate control stopped: no valid local room temperature");
+    } else {
+      Info("Climate control resumed with valid temperatures");
+    }
+    lastFallback = fallback;
+  }
+
+  if (fallback == ClimateFallback::NoOutside || fallback == ClimateFallback::NoLocalRoom) {
+    FrostProtectionActive = false;
+    enableCentralHeating = false;
+    enableCooling = false;
+    boiler_SetPoint = 0;
+    return;
+  }
+  if (fallback == ClimateFallback::WeatherOnly) {
+    FrostProtectionActive = false;
+    enableCooling = false;
+    boiler_SetPoint = GetBoilerSetpointFromOutsideTemperature(roomTemperature, outside_Temperature, false);
+    enableCentralHeating = (climate_Mode.equals("heat") || climate_Mode.equals("auto")) &&
+                           outside_Temperature < SwitchHeatingOffAt;
+    coolingOffConditionStart = 0;
+    return;
   }
 
   if (climate_Mode.equals("off") or 
@@ -1475,6 +1544,7 @@ void handleClimateProgram()
 
   } else {
     // Some kind of Climate mode
+    FrostProtectionActive=false;
 
     // At every heartbeat: Set PID values
     if (millis()-ClimateHeartbeatInMillis>t_last_climateheartbeat) {
@@ -1485,10 +1555,6 @@ void handleClimateProgram()
         Debug("Skipping PID update, Hotwater or Weather dependent mode active");
       }
 
-      if (Weather_Dependent_Mode and !HotWater) {
-        Info("Weather dependent mode, setting setpoint to "+String(GetBoilerSetpointFromOutsideTemperature(roomTemperature,outside_Temperature)));
-      }
-
       // reset timestamp
       t_last_climateheartbeat=millis();
     }
@@ -1496,25 +1562,15 @@ void handleClimateProgram()
     // Calculate BoilerSetpoint
     if (Weather_Dependent_Mode) {
       // calculate Setpoint based on outside temp
-      boiler_SetPoint=GetBoilerSetpointFromOutsideTemperature(roomTemperature,outside_Temperature);
+      boiler_SetPoint=GetBoilerSetpointFromOutsideTemperature(roomTemperature,outside_Temperature,true);
     } else {
       // set Setpoint to PID
       boiler_SetPoint=P+I+D;
     }
 
-    // Enable heating and/or cooling with hysteresis to prevent chattering
+    // Enable heating and/or cooling
     if (climate_Mode.equals("heat")) { // heating mode
-      if (boiler_SetPoint > roomTemperature + minimumTempDifference) { // heating required
-        enableCentralHeating = true; // Enable heating
-        heatingOffConditionStart = 0; // Reset timer
-      } else {
-        if (heatingOffConditionStart == 0) { // Start timer
-          heatingOffConditionStart = millis(); 
-        }
-        if (millis() - heatingOffConditionStart > HysteresisDelayMillis) { // Check if timer exceeded
-          enableCentralHeating = false; 
-        }
-      }
+      enableCentralHeating = boiler_SetPoint > roomTemperature + minimumTempDifference;
       enableCooling = false; // cooling mode disabled
       coolingOffConditionStart = 0; // Reset cooling timer
     } else if (climate_Mode.equals("cool")) { // cooling mode
@@ -1530,28 +1586,20 @@ void handleClimateProgram()
         }
       }
       enableCentralHeating = false; // heating mode disabled
-      heatingOffConditionStart = 0; // Reset heating timer
     } else if (climate_Mode.equals("auto")) { // auto mode
       if (boiler_SetPoint > roomTemperature + minimumTempDifference) { // heating required
         enableCentralHeating = true; // Enable heating
         enableCooling = false; // Disable cooling
-        heatingOffConditionStart = 0; // Reset heating timer
         coolingOffConditionStart = 0; // Reset cooling timer
       } else if (boiler_SetPoint < roomTemperature - minimumTempDifference) { // cooling required
         enableCentralHeating = false; // Disable heating
         enableCooling = true; // Enable cooling
-        heatingOffConditionStart = 0; // Reset heating timer
         coolingOffConditionStart = 0; // Reset cooling timer
       } else {
         // Neither heating nor cooling condition met
-        if (heatingOffConditionStart == 0) { // Start heating timer
-          heatingOffConditionStart = millis(); 
-        }
+        enableCentralHeating = false;
         if (coolingOffConditionStart == 0) { // Start cooling timer
           coolingOffConditionStart = millis();
-        }
-        if (millis() - heatingOffConditionStart > HysteresisDelayMillis) { // Check if timer exceeded
-          enableCentralHeating = false;
         }
         if (millis() - coolingOffConditionStart > HysteresisDelayMillis) { // Check if timer exceeded
           enableCooling = false;
@@ -1568,16 +1616,24 @@ void handleSetBoilerStatus() {
   responseStatus = ot.getLastResponseStatus();
   if (responseStatus == OpenThermResponseStatus::SUCCESS) {
     // Yes we have a connection, update statuses
-    Serial.println("Central Heating: " + String(ot.isCentralHeatingActive(response) ? "on" : "off"));
-    Serial.println("Hot Water: " + String(ot.isHotWaterActive(response) ? "on" : "off"));
-    Serial.println("Cooling: " + String(ot.isCoolingActive(response) ? "on" : "off"));
-    Serial.println("Flame: " + String(ot.isFlameOn(response) ? "on" : "off"));
     Flame=ot.isFlameOn(response);
     CentralHeating=ot.isCentralHeatingActive(response);
     HotWater=ot.isHotWaterActive(response);
     Cooling=ot.isCoolingActive(response);
     Fault=ot.isFault(response);
     Diagnostic=ot.isDiagnostic(response);
+
+    String boilerTemperature = boilerTemperatureValid ? String(boiler_Temperature, 1) + " C" : "n/a";
+    String outsideTemperature = selectOutsideTemperature() ? String(outside_Temperature, 1) + " C" : "n/a";
+    Serial.println("OpenTherm | CH: " + String(CentralHeating ? "on" : "off") +
+                   " (request: " + String(enableCentralHeating ? "on" : "off") +
+                   ") | Hot water: " + String(HotWater ? "on" : "off") +
+                   " | Cooling: " + String(Cooling ? "on" : "off") +
+                   " | Flame: " + String(Flame ? "on" : "off") +
+                   " | Fault: " + String(Fault ? "on" : "off") +
+                   " | Boiler: " + boilerTemperature +
+                   " | Setpoint: " + String(boiler_SetPoint, 1) + " C" +
+                   " | Outside: " + outsideTemperature);
 
     // modulation is reported on the switches, so make sure we have modulation value as well
     modulation = ot.getModulation();
@@ -1606,18 +1662,18 @@ void handleSetBoilerStatus() {
 
 void handleGetOutSideTemp(){
   Debug("getOutsideTemperature()");
-  // Get the outside temperature from OpenTherm
-  OT_outside_Temperature = getOutsideTemperature();
-
-  // set the outside temperature to calculate (depending on the)
-  if (mqttoutsidetemptopic.length()>0) {
-    Debug("Using MQTT Outside Temperature: "+String(mqttOutsideTemperature));
-    // If a topic is set, don't read attached sensor, use mqtt value and skip GetOutsideTemp command
-    outside_Temperature=mqttOutsideTemperature;
-  } else {
-    // No topic set, so we are using the outside temp reported by OpenTherm
-    outside_Temperature=OT_outside_Temperature;
+  static bool outsideReadStatusKnown = false;
+  bool valid = getOutsideTemperature(OT_outside_Temperature);
+  if (!outsideReadStatusKnown || valid != boilerOutsideTemperatureValid) {
+    if (valid) {
+      Info("Valid boiler outside temperature received");
+    } else {
+      Info("Boiler outside temperature unavailable");
+    }
+    outsideReadStatusKnown = true;
   }
+  boilerOutsideTemperatureValid = valid;
+  selectOutsideTemperature();
 
   // Check if we have to send to MQTT (throttled to once per 30 seconds, tolerance 0.1°C)
   if (networkReady() && (millis() - t_last_outside_temp_update > 30000)) {
@@ -1648,6 +1704,7 @@ void handleGetBoilerTemperature()
   // Get the boiler temperature
   Debug("ot.getBoilerTemperature()");
   boiler_Temperature = ot.getBoilerTemperature();
+  boilerTemperatureValid = ot.getLastResponseStatus() == OpenThermResponseStatus::SUCCESS;
 
   // Check if we have to send to MQTT (throttled to once per 10 seconds, tolerance 0.1°C)
   static unsigned long last_boiler_temp_update = 0;
@@ -1730,13 +1787,16 @@ void handleGetThermostatTemperature()
   // Get the thermostat temperature from the DS18B20 sensor
   sensors.requestTemperatures(); // Send the command to get temperature readings 
   currentTemperature = sensors.getTempCByIndex(0);
+  localTemperatureValid = isfinite(currentTemperature) &&
+                          currentTemperature >= -55 && currentTemperature <= 125;
+
+  if (mqtttemptopic.length()==0 && localTemperatureValid) {
+    SetMQTTTemperature(currentTemperature);
+  }
 
   // Check if we have to send to MQTT
   if (networkReady()) {
     UpdateMQTTNumberSensor(Thermostat_Temperature_Name, mqtt_currentTemperature, currentTemperature, 0.09, false);
-    if (mqtttemptopic.length()==0) { // temptopic empty, use internal temperature
-      SetMQTTTemperature(currentTemperature);
-    }
   }
 }
 

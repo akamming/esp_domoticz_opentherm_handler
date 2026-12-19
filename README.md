@@ -48,8 +48,11 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - Adjusts boiler setpoint based on outside temperature for energy efficiency.
 - Uses a linear curve between BoilerTempAtPlus20 and BoilerTempAtMinus10.
 - Curvature parameter allows non-linear adjustments.
-- Heating is disabled when outside temperature exceeds SwitchHeatingOffAt.
+- When operating without a room temperature, heating is disabled at or above SwitchHeatingOffAt.
 - Reference Room Compensation adjusts setpoint if room temperature deviates from climate setpoint. Can be configured to work in one direction (only increase when room temp < setpoint) or bidirectional (also decrease when room temp > setpoint).
+- If the MQTT outside temperature is unavailable or too old, a valid boiler outside-temperature reading is used. Weather control stops heating and cooling if neither source is available.
+- If the room temperature is unavailable or too old, heat and auto modes use the weather curve without room compensation and request heating only below SwitchHeatingOffAt. Cooling and frost protection are unavailable during this fallback.
+- Each successful OpenTherm status update logs the heating status, boiler setpoint and temperatures to the serial monitor.
 
 ### Holiday Mode
 - Disables thermostat control while maintaining frost protection.
@@ -305,7 +308,7 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
 - `holidayMode` (boolean): Enable/disable holiday mode (frost protection only)
 - `MinBoilerTemp` (integer): Minimum boiler temperature limit
 - `MaxBoilerTemp` (integer): Maximum boiler temperature limit
-- `minimumTempDifference` (integer): Minimum temperature difference before heating/cooling activates
+- `minimumTempDifference` (integer): Minimum difference between boiler setpoint and room temperature for heating/cooling. Heating switches off immediately when the difference is no longer exceeded; cooling retains its 10-minute switch-off delay.
 - `FrostProtectionSetPoint` (integer): Temperature threshold for frost protection
 - `BoilerTempAtPlus20` (integer): Boiler temperature at +20°C outside temperature (for weather-dependent mode)
 - `BoilerTempAtMinus10` (integer): Boiler temperature at -10°C outside temperature (for weather-dependent mode)

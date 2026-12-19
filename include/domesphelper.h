@@ -90,7 +90,7 @@ const unsigned long MQTTDiscoveryHeartbeatInMillis = 60UL*60UL*1000UL;  // Send 
 const int MQTTDiscoverySensorsPerLoop = 5;                       // Number of discovery sensors processed per loop iteration (publish+update together)
 const unsigned long ClimateHeartbeatInMillis = 1000UL;        // Interval to do calculate new PID values when in CLimate mode
 const unsigned long MQTTTemperatureTimeoutInMillis = 60UL*60UL*1000UL; // no climate mode calculations when temperature reading is older than this v
-const unsigned long HysteresisDelayMillis = 10UL * 60UL * 1000UL; // Delay in milliseconds before turning off heating/cooling to prevent chattering
+const unsigned long HysteresisDelayMillis = 10UL * 60UL * 1000UL; // Delay in milliseconds before turning off cooling to prevent chattering
 float ThermostatTemperatureCalibration=0;         // set to a differenct value to zero is DS18B20 give a too high or low reading
 int httpport=80;                                  // port for http interface
 String host = "domesphelper";                     // mdns hostname
@@ -174,7 +174,7 @@ String getCurvatureStringFromInt(int i);
 int getCurvatureIntFromString(String value);
 void readConfig();
 void SaveConfig();
-float getOutsideTemperature();
+bool getOutsideTemperature(float& temperature);
 float getDHWFlowrate();
 void CommunicateNumberSensor(const char* numberName, float Value, float *mqttValue, float tolerance);
 void CommunicateText(const char* TextName, String Value, String *mqttValue);
@@ -183,7 +183,7 @@ void resetI();
 void resetD();
 void InitPID();
 void UpdatePID(float setpoint, float temperature);
-float GetBoilerSetpointFromOutsideTemperature(float CurrentInsideTemperature, float CurrentOutsideTemperature);
+float GetBoilerSetpointFromOutsideTemperature(float CurrentInsideTemperature, float CurrentOutsideTemperature, bool useRoomCompensation);
 void handleClimateProgram();
 void handleOpenTherm();
 String CommandTopic(const char* DeviceName);
