@@ -393,6 +393,12 @@ ESP8266WebServer server(httpport);    //Web server object. Will be listening in 
 DNSServer dnsServer;
 bool apMode = false;
 unsigned long lastWifiRetryMillis = 0;
+WiFiEventHandler wifiModeHandler;
+WiFiEventHandler wifiConnectedHandler;
+WiFiEventHandler wifiDisconnectedHandler;
+WiFiEventHandler wifiGotIPHandler;
+WiFiEventHandler hotspotClientConnectedHandler;
+WiFiEventHandler hotspotClientDisconnectedHandler;
 OneWire oneWire(14);                  // for OneWire Bus. Data wire is connected to 14 pin on the OpenTherm Shield (Temperature sensor)
 DallasTemperature sensors(&oneWire);  // for the temp sensor on one wire bus
 OpenTherm ot(4,5);                    // pin number for opentherm adapter connection, 2/3 for Arduino, 4/5 for ESP8266 (D2), 21/22 for ESP32
@@ -824,12 +830,6 @@ void handleConfigJsonFile() {
 void handleSaveConfig() {
   Info("handleSaveConfig");
   String Message;
-  
-  // for Debugging purposes
-  Serial.println("Handling Command: Number of args received: "+server.args());
-  for (int i = 0; i < server.args(); i++) {
-    Serial.println ("Argument "+String(i)+" -> "+server.argName(i)+": "+server.arg(i));
-  } 
 
   // try to deserialize
   JsonDocument json;
@@ -953,7 +953,7 @@ bool endsWith(const char* what, const char* withwhat)
 
 bool serveFile(const char url[])
 {
-  Serial.printf("serveFile(): %s\n\rE",url);
+  Serial.printf("serveFile(): %s\n", url);
 
   char path[128];
 
@@ -965,19 +965,29 @@ bool serveFile(const char url[])
   if (LittleFS.exists(path))
   {
     File file = LittleFS.open(path, "r");
-    if (server.hasArg("download")) server.streamFile(file, "application/octet-stream");
-    else if (endsWith(path,".htm") or endsWith(path,".html")) server.streamFile(file, "text/html; charset=UTF-8");
-    else if (endsWith(path,".css") ) server.streamFile(file, "text/css");
-    else if (endsWith(path,".png") ) server.streamFile(file, "image/png");
-    else if (endsWith(path,".gif") ) server.streamFile(file, "image/gif");
-    else if (endsWith(path,".jpg") ) server.streamFile(file, "image/jpeg");
-    else if (endsWith(path,".ico") ) server.streamFile(file, "image/x-icon");
-    else if (endsWith(path,".xml") ) server.streamFile(file, "text/xml");
-    else if (endsWith(path,".pdf") ) server.streamFile(file, "application./x-pdf");
-    else if (endsWith(path,".zip") ) server.streamFile(file, "application./x-zip");
-    else if (endsWith(path,".gz") ) server.streamFile(file, "application./x-gzip");
-    else if (endsWith(path,".json") ) server.streamFile(file, "application/json");
-    else server.streamFile(file, "text/plain");
+    if (!file) {
+      Serial.printf("Failed to open file: %s\n", path);
+      server.send(500, "text/plain", "Failed to open file");
+      return true;
+    }
+    const char* contentType = "text/plain";
+    if (server.hasArg("download")) contentType = "application/octet-stream";
+    else if (endsWith(path,".htm") or endsWith(path,".html")) contentType = "text/html; charset=UTF-8";
+    else if (endsWith(path,".css")) contentType = "text/css";
+    else if (endsWith(path,".png")) contentType = "image/png";
+    else if (endsWith(path,".gif")) contentType = "image/gif";
+    else if (endsWith(path,".jpg")) contentType = "image/jpeg";
+    else if (endsWith(path,".ico")) contentType = "image/x-icon";
+    else if (endsWith(path,".xml")) contentType = "text/xml";
+    else if (endsWith(path,".pdf")) contentType = "application./x-pdf";
+    else if (endsWith(path,".zip")) contentType = "application./x-zip";
+    else if (endsWith(path,".gz")) contentType = "application./x-gzip";
+    else if (endsWith(path,".json")) contentType = "application/json";
+    size_t expected = file.size();
+    size_t sent = server.streamFile(file, contentType);
+    Serial.printf("File transfer %s: %lu of %lu bytes%s\n", path,
+                  static_cast<unsigned long>(sent), static_cast<unsigned long>(expected),
+                  sent == expected ? "" : " (incomplete)");
     file.close();
     return true;
   }
@@ -1071,7 +1081,6 @@ void readConfig()
       buf[size] = '\0';
       JsonDocument json;
       auto deserializeError = deserializeJson(json, buf.get(), size);
-      serializeJson(json, Serial);
       if (!deserializeError) {
         // mqtt config
         usemqtt = json["usemqtt"].is<bool>() ? json["usemqtt"].as<bool>() : DEFAULT_USEMQTT;
@@ -2812,9 +2821,33 @@ bool PublishAllMQTTSensors()
 
 void connectWifiOrStartAP()
 {
+  wifiModeHandler = WiFi.onWiFiModeChange([](const WiFiEventModeChange& event) {
+    Serial.printf("[%lu ms] WiFi mode changed: %d -> %d (0=off, 1=station, 2=AP, 3=both)\n",
+                  millis(), static_cast<int>(event.oldMode), static_cast<int>(event.newMode));
+  });
+  wifiConnectedHandler = WiFi.onStationModeConnected([](const WiFiEventStationModeConnected& event) {
+    Serial.printf("[%lu ms] WiFi station connected on channel %u; waiting for IP\n",
+                  millis(), static_cast<unsigned int>(event.channel));
+  });
+  wifiDisconnectedHandler = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected& event) {
+    Serial.printf("[%lu ms] WiFi station disconnected, reason code %d\n",
+                  millis(), static_cast<int>(event.reason));
+  });
+  wifiGotIPHandler = WiFi.onStationModeGotIP([](const WiFiEventStationModeGotIP& event) {
+    Serial.printf("[%lu ms] WiFi station obtained IP: %s\n", millis(), event.ip.toString().c_str());
+  });
+  hotspotClientConnectedHandler = WiFi.onSoftAPModeStationConnected([](const WiFiEventSoftAPModeStationConnected&) {
+    Serial.printf("[%lu ms] Hotspot client connected, channel %d\n", millis(), WiFi.channel());
+  });
+  hotspotClientDisconnectedHandler = WiFi.onSoftAPModeStationDisconnected([](const WiFiEventSoftAPModeStationDisconnected&) {
+    Serial.printf("[%lu ms] Hotspot client disconnected, channel %d\n", millis(), WiFi.channel());
+  });
+
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.hostname(host.c_str());
+  Serial.printf("[%lu ms] Starting WiFi connection using %s credentials\n", millis(),
+                wifissid.length() > 0 ? "configured" : "previously stored");
   if (wifissid.length() > 0) {
     WiFi.begin(wifissid.c_str(), wifipass.c_str());
   } else {
@@ -2829,7 +2862,8 @@ void connectWifiOrStartAP()
     return;
   }
 
-  Serial.println("WiFi connection failed, starting open hotspot");
+  Serial.printf("[%lu ms] WiFi connection timed out (status %d), starting open hotspot\n",
+                millis(), static_cast<int>(WiFi.status()));
   if (!WiFi.mode(WIFI_AP_STA) || !WiFi.softAP("domesphelper")) {
     Serial.println("Failed to start WiFi hotspot");
     return;
@@ -2840,6 +2874,8 @@ void connectWifiOrStartAP()
   }
   apMode = true;
   lastWifiRetryMillis = millis();
+  Serial.printf("[%lu ms] Hotspot started, IP %s, channel %d\n", millis(),
+                WiFi.softAPIP().toString().c_str(), WiFi.channel());
 }
 
 // The setup code
@@ -2848,6 +2884,7 @@ void setup()
   // start Serial port for logging purposes
   Serial.begin(115200);
   Serial.println("\nDomEspHelper, compile date "+String(compile_date));
+  Serial.println("Reset reason: " + ESP.getResetReason());
 
   //read configuration from FS json
   if (LittleFS.begin()) {
@@ -3124,7 +3161,18 @@ void loop()
 
     //Handle incoming webrequests
     if (apMode) {
-      if (WiFi.status() == WL_CONNECTED) {
+      static int lastWifiStatus = -1;
+      int wifiStatus = static_cast<int>(WiFi.status());
+      if (wifiStatus != lastWifiStatus) {
+        Serial.printf("[%lu ms] WiFi status while hotspot active: %d; mode %d, channel %d, clients %u\n",
+                      millis(), wifiStatus, static_cast<int>(WiFi.getMode()), WiFi.channel(),
+                      static_cast<unsigned int>(WiFi.softAPgetStationNum()));
+        lastWifiStatus = wifiStatus;
+      }
+      if (wifiStatus == WL_CONNECTED) {
+        Serial.printf("[%lu ms] Stopping hotspot because WiFi connected; station IP %s, clients %u\n",
+                      millis(), WiFi.localIP().toString().c_str(),
+                      static_cast<unsigned int>(WiFi.softAPgetStationNum()));
         if (WiFi.softAPdisconnect(true)) {
           dnsServer.stop();
           apMode = false;
@@ -3137,9 +3185,15 @@ void loop()
         if (millis() - lastWifiRetryMillis >= WIFI_RETRY_INTERVAL_MS) {
           lastWifiRetryMillis = millis();
           if (wifissid.length() > 0) {
+            Serial.printf("[%lu ms] Retrying configured WiFi; status %d, hotspot channel %d, clients %u\n",
+                          millis(), wifiStatus, WiFi.channel(), static_cast<unsigned int>(WiFi.softAPgetStationNum()));
             WiFi.begin(wifissid.c_str(), wifipass.c_str());
           } else if (WiFi.SSID().length() > 0) {
+            Serial.printf("[%lu ms] Retrying stored WiFi; status %d, hotspot channel %d, clients %u\n",
+                          millis(), wifiStatus, WiFi.channel(), static_cast<unsigned int>(WiFi.softAPgetStationNum()));
             WiFi.begin();
+          } else {
+            Serial.printf("[%lu ms] WiFi retry skipped: no credentials available\n", millis());
           }
         }
       }

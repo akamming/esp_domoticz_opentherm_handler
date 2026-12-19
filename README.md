@@ -189,6 +189,8 @@ For connecting to wifi:
 - if the device cannot connect to wifi it starts an open hotspot called "domesphelper"
 - the device continues trying to connect in the background; the hotspot stops when WiFi connects
 - on your laptop/PC: connect to that hotspot; the captive portal opens the settings page (or browse to http://192.168.4.1/settings.html)
+- the hotspot has no internet access; if prompted, choose to stay connected
+- the serial monitor at 115200 baud reports WiFi retries, hotspot clients, the reason for stopping the hotspot, and file transfer sizes
 - enter the SSID and password of your WiFi network under "WiFi" and save; the device reboots and connects
 - After the ESP is connected, connect to your normal Wifi Access Point again 
 - Enter http://domesphelper.local, http://domesphelper or http://domesphelper.home  (whatever your local domain is in your network) in your browser to connect to the device. 
