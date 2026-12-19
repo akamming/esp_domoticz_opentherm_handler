@@ -255,6 +255,8 @@ DNSServer dnsServer;
 bool apMode = false;
 unsigned long lastWifiRetryMillis = 0;
 bool apWifiRetryInProgress = false;
+bool wifiScanRequested = false;
+unsigned long wifiScanStartedMillis = 0;
 bool previousWifiAutoReconnect = true;
 WiFiEventHandler wifiModeHandler;
 WiFiEventHandler wifiConnectedHandler;
@@ -682,6 +684,92 @@ void handleConfigJsonFile() {
     } 
   }
   server.send(404, "application/json", "{\"error\":\"config.json not found\"}");
+}
+
+const char* wifiSecurityName(uint8_t encryptionType) {
+  switch (encryptionType) {
+    case ENC_TYPE_NONE: return "Open";
+    case ENC_TYPE_WEP: return "WEP";
+    case ENC_TYPE_TKIP: return "WPA";
+    case ENC_TYPE_CCMP: return "WPA2";
+    case ENC_TYPE_AUTO: return "WPA/WPA2";
+    default: return "Unknown";
+  }
+}
+
+void handleStartWifiScan() {
+  server.sendHeader("Cache-Control", "no-store");
+  if (wifiScanRequested && WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
+    server.send(200, "application/json", "{\"status\":\"scanning\"}");
+    return;
+  }
+  if (apMode && apWifiRetryInProgress) {
+    server.send(409, "application/json", "{\"error\":\"WiFi is reconnecting. Please try again.\"}");
+    return;
+  }
+  if (WiFi.scanNetworks(true) != WIFI_SCAN_RUNNING) {
+    wifiScanRequested = false;
+    server.send(500, "application/json", "{\"error\":\"Unable to start WiFi scan.\"}");
+    return;
+  }
+  wifiScanRequested = true;
+  wifiScanStartedMillis = millis();
+  server.send(200, "application/json", "{\"status\":\"scanning\"}");
+}
+
+void handleWifiScanResults() {
+  server.sendHeader("Cache-Control", "no-store");
+  if (!wifiScanRequested) {
+    server.send(409, "application/json", "{\"error\":\"No WiFi scan is available. Please scan again.\"}");
+    return;
+  }
+  int count = WiFi.scanComplete();
+  if (count == WIFI_SCAN_RUNNING) {
+    server.send(200, "application/json", "{\"status\":\"scanning\"}");
+    return;
+  }
+  if (count < 0) {
+    WiFi.scanDelete();
+    wifiScanRequested = false;
+    server.send(500, "application/json", "{\"error\":\"WiFi scan failed. Please try again.\"}");
+    return;
+  }
+
+  JsonDocument json;
+  json["status"] = "complete";
+  JsonArray networks = json["networks"].to<JsonArray>();
+  for (int i = 0; i < count; i++) {
+    String ssid = WiFi.SSID(i);
+    if (ssid.length() == 0) continue;
+
+    int32_t rssi = WiFi.RSSI(i);
+    JsonObject network;
+    for (JsonObject existing : networks) {
+      if (ssid == existing["ssid"].as<String>()) {
+        network = existing;
+        break;
+      }
+    }
+    if (network.isNull()) {
+      network = networks.add<JsonObject>();
+      network["ssid"] = ssid;
+      network["rssi"] = rssi;
+      network["security"] = wifiSecurityName(WiFi.encryptionType(i));
+    } else if (rssi > network["rssi"].as<int32_t>()) {
+      network["rssi"] = rssi;
+      network["security"] = wifiSecurityName(WiFi.encryptionType(i));
+    }
+  }
+  WiFi.scanDelete();
+  wifiScanRequested = false;
+
+  String response;
+  if (json.overflowed() || !response.reserve(measureJson(json) + 1) ||
+      serializeJson(json, response) == 0) {
+    server.send(500, "application/json", "{\"error\":\"Not enough memory to show WiFi networks.\"}");
+    return;
+  }
+  server.send(200, "application/json", response);
 }
 
 void handleSaveConfig() {
@@ -2829,6 +2917,8 @@ void setup()
   server.on("/GetSensors",handleGetSensors);
   server.on("/info", handleGetInfo);
   server.on("/getconfig", handleGetConfig);
+  server.on("/wifiscan", HTTP_POST, handleStartWifiScan);
+  server.on("/wifiscan", HTTP_GET, handleWifiScanResults);
   server.on("/saveconfig", handleSaveConfig);
   server.on("/removeconfig", handleRemoveConfig);
   server.on("/reset", handleReset);
@@ -3101,6 +3191,11 @@ void loop()
           }
         }
       }
+    }
+    if (wifiScanRequested && WiFi.scanComplete() != WIFI_SCAN_RUNNING &&
+        millis() - wifiScanStartedMillis >= 30000UL) {
+      WiFi.scanDelete();
+      wifiScanRequested = false;
     }
     server.handleClient();
 

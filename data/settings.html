@@ -47,7 +47,13 @@
     <div class="outer_frame">
         <p>Device Config</p>
         <br /><b>WiFi</b><br />
-        SSID <input type="text" class="user_input" id="wifissid" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)"><br />
+        SSID <input type="text" class="user_input wifi-ssid-input" id="wifissid" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)">
+        <button type="button" class="wifi-scan-button" onclick="openWifiScan()" aria-label="Find networks" title="Find networks">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 8a15 15 0 0 1 20 0M5 11a10 10 0 0 1 14 0M8 14a6 6 0 0 1 8 0" />
+                <circle cx="12" cy="18" r="1" fill="currentColor" stroke="none" />
+            </svg>
+        </button><br />
         Password <input type="password" class="user_input" id="wifipass" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)"><br />
         <br /><b>MQTT</b><br />
         <label><input type="checkbox" name="mqttenabled" id="mqttenabled" onchange="onmqttenabledchanged()">Enabled</label><br />
@@ -98,7 +104,144 @@
     <div style="text-align:center; margin-bottom:20px;">
         <a href="debug.html">Debug Info</a> | <a href="index.html">Back to Thermostat</a>
     </div>
+    <div class="wifi-dialog" id="wifiDialog" hidden>
+        <div class="wifi-dialog-content" role="dialog" aria-modal="true" aria-labelledby="wifiDialogTitle" tabindex="-1">
+            <div class="wifi-dialog-header">
+                <h2 id="wifiDialogTitle">Choose a WiFi network</h2>
+                <button type="button" class="wifi-close" onclick="closeWifiScan()" aria-label="Close">&times;</button>
+            </div>
+            <p>Select a network, or enter a hidden network manually.</p>
+            <p class="wifi-scan-status" id="wifiScanStatus" role="status" aria-live="polite"></p>
+            <div class="wifi-network-list" id="wifiNetworkList"></div>
+            <div class="wifi-dialog-actions">
+                <button type="button" id="wifiRescan" onclick="scanWifiNetworks()">Scan again</button>
+                <button type="button" onclick="closeWifiScan()">Close</button>
+            </div>
+        </div>
+    </div>
     <script>
+        var wifiScanController = null;
+
+        function openWifiScan() {
+            document.getElementById('wifiDialog').hidden = false;
+            document.querySelector('.wifi-dialog-content').focus();
+            scanWifiNetworks();
+        }
+
+        function closeWifiScan() {
+            if (wifiScanController) wifiScanController.abort();
+            wifiScanController = null;
+            document.getElementById('wifiDialog').hidden = true;
+            document.querySelector('.wifi-scan-button').focus();
+        }
+
+        document.addEventListener('keydown', function (event) {
+            if (document.getElementById('wifiDialog').hidden) return;
+            if (event.key === 'Escape') {
+                closeWifiScan();
+            } else if (event.key === 'Tab') {
+                const buttons = Array.from(document.querySelectorAll('#wifiDialog button:not(:disabled)'));
+                const first = buttons[0];
+                const last = buttons[buttons.length - 1];
+                if (event.shiftKey && (document.activeElement === first || document.activeElement === document.querySelector('.wifi-dialog-content'))) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        });
+
+        async function wifiScanRequest(method, signal) {
+            const response = await fetch('/wifiscan', { method: method, cache: 'no-store', signal: signal });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'WiFi scan failed.');
+            return data;
+        }
+
+        async function scanWifiNetworks() {
+            if (wifiScanController) wifiScanController.abort();
+            const controller = new AbortController();
+            wifiScanController = controller;
+            const status = document.getElementById('wifiScanStatus');
+            const list = document.getElementById('wifiNetworkList');
+            const rescan = document.getElementById('wifiRescan');
+            list.replaceChildren();
+            rescan.disabled = true;
+            status.textContent = 'Scanning for networks... This may briefly interrupt the hotspot.';
+            let timedOut = false;
+            const timeout = setTimeout(function () {
+                timedOut = true;
+                controller.abort();
+            }, 25000);
+            try {
+                await wifiScanRequest('POST', controller.signal);
+                while (!controller.signal.aborted) {
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                    if (controller.signal.aborted) return;
+                    const result = await wifiScanRequest('GET', controller.signal);
+                    if (result.status === 'complete') {
+                        showWifiNetworks(result.networks);
+                        status.textContent = result.networks.length ? 'Select a network:' : 'No networks found. Try again or enter the SSID manually.';
+                        return;
+                    }
+                    if (result.status !== 'scanning') throw new Error('Unexpected WiFi scan response.');
+                }
+            } catch (error) {
+                if (wifiScanController === controller) {
+                    status.textContent = timedOut ? 'WiFi scan timed out. Please try again.' : (error.message || 'WiFi scan failed. Please try again.');
+                }
+            } finally {
+                clearTimeout(timeout);
+                if (wifiScanController === controller) {
+                    if (timedOut) status.textContent = 'WiFi scan timed out. Please try again.';
+                    wifiScanController = null;
+                    rescan.disabled = false;
+                }
+            }
+        }
+
+        function showWifiNetworks(networks) {
+            const list = document.getElementById('wifiNetworkList');
+            networks.sort((a, b) => b.rssi - a.rssi);
+            networks.forEach(function (network) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'wifi-network';
+                const name = document.createElement('span');
+                name.className = 'wifi-network-name';
+                name.textContent = network.ssid;
+                const details = document.createElement('span');
+                details.className = 'wifi-network-details';
+                const signal = network.rssi >= -60 ? { label: 'Strong', bars: 4 } :
+                               network.rssi >= -70 ? { label: 'Good', bars: 3 } :
+                               network.rssi >= -80 ? { label: 'Fair', bars: 2 } :
+                               { label: 'Weak', bars: 1 };
+                const indicator = document.createElement('span');
+                indicator.className = 'wifi-signal wifi-signal-' + signal.label.toLowerCase();
+                indicator.setAttribute('aria-hidden', 'true');
+                for (let i = 0; i < 4; i++) {
+                    const bar = document.createElement('span');
+                    if (i < signal.bars) bar.className = 'active';
+                    indicator.appendChild(bar);
+                }
+                const description = document.createElement('span');
+                description.textContent = signal.label + ' (' + network.rssi + ' dBm) \u00b7 ' + network.security;
+                details.append(indicator, description);
+                button.append(name, details);
+                button.addEventListener('click', function () {
+                    const ssid = document.getElementById('wifissid');
+                    const password = document.getElementById('wifipass');
+                    if (ssid.value !== network.ssid && password.value === '*****') password.value = '';
+                    ssid.value = network.ssid;
+                    closeWifiScan();
+                    password.focus();
+                });
+                list.appendChild(button);
+            });
+        }
+
         function onHotWaterChanged() {
             var xhttp = new XMLHttpRequest();
             xhttp.open("GET",

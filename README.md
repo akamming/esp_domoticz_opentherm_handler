@@ -194,6 +194,8 @@ For connecting to wifi:
 - the hotspot has no internet access; if prompted, choose to stay connected
 - the serial monitor at 115200 baud reports WiFi retries, hotspot clients, the reason for stopping the hotspot, and file transfer sizes
 - enter the SSID and password of your WiFi network under "WiFi" and save; the device reboots and connects
+- use the WiFi icon next to SSID to scan for nearby 2.4 GHz networks and select an SSID; the list shows colored signal bars, signal strength in dBm, and security for the strongest access point per SSID. Hidden networks can still be entered manually.
+- scanning may briefly interrupt the hotspot connection; reconnect and scan again if necessary
 - After the ESP is connected, connect to your normal Wifi Access Point again 
 - Enter http://domesphelper.local, http://domesphelper or http://domesphelper.home  (whatever your local domain is in your network) in your browser to connect to the device. 
 - Optional (if you didn't use the OTA FS uploader) If all went correct you should now see a "File not found" error including some buttons to upload files (go to next step), on that page: Upload index.html, settings.html, index.css and favicon.ico
