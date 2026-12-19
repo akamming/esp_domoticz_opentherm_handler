@@ -23,15 +23,7 @@ Hardware Connections (OpenTherm Adapter (http://ihormelnyk.com/pages/OpenTherm) 
 #include <DallasTemperature.h>    // temperature sensors by mile burton
 #include <ArduinoOTA.h>           // OTA updates
 #include <ArduinoJson.h>          // make JSON payloads
-#define MQTT_LIBRARY 0        // Set to 0 for PubSubClient, 1 for ArduinoMqttClient, 2 for AsyncMQTTClient
-#if MQTT_LIBRARY == 0
 #include <PubSubClient.h>
-#elif MQTT_LIBRARY == 1
-#include <ArduinoMqttClient.h>
-#else
-#include <ESPAsyncTCP.h>
-#include <AsyncMqttClient.h>
-#endif
 #include "domesphelper.h"               // Set Configuration and default constants
 #include <LittleFS.h>             // Filesystem
 #include <NTPClient.h>            // for NTP Client
@@ -39,8 +31,6 @@ Hardware Connections (OpenTherm Adapter (http://ihormelnyk.com/pages/OpenTherm) 
 #include <vector>                 // for log buffer
 
 #define NUMBEROFMEASUREMENTS 10 // number of measurements over which to average for outside temp
-#define MQTT_QOS_CONFIG 1
-#define MQTT_QOS_STATE 0
 #define ENABLE_WIFI_RSSI_RECONNECT 0
 #define OTA_PASSWORD "domesphelper"
 
@@ -54,69 +44,30 @@ const unsigned long WIFI_RSSI_RECONNECT_DELAY_MS = 15UL * 60UL * 1000UL;
 
 
 
-// MQTT Async connect parameters
-String mqttClientId = "";
-
-// Generic MQTT helper functions
 WiFiClient espClient;
-#if MQTT_LIBRARY == 0
 PubSubClient client(espClient);
-#elif MQTT_LIBRARY == 1
-MqttClient client(espClient);
-#else
-AsyncMqttClient client;
-#endif
 
 bool mqttConnected() {
-  #if MQTT_LIBRARY == 2 // async library
-    return client.connected();
-  #else // other libraries
-    return client.connected();
-  #endif
+  return client.connected();
 }
 
 int mqttConnectError() {
-  #if MQTT_LIBRARY == 0 // PubSubClient
-    return client.state();
-  #elif MQTT_LIBRARY == 1 // ArduinoMqttClient
-    return client.connectError();
-  #else // AsyncMQTTClient
-    return client.connected() ? 0 : -1; // AsyncMQTTClient doesn't have a direct error code
-  #endif
+  return client.state();
 }
 
-void mqttSubscribe(const char* topic, int qos = 0) {
-  #if MQTT_LIBRARY == 0 // PubSubClient
-    client.subscribe(topic);
-  #elif MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.subscribe(topic, qos);
-  #else // AsyncMQTTClient
-    client.subscribe(topic, qos);
-  #endif
+void mqttSubscribe(const char* topic) {
+  client.subscribe(topic);
 }
 
 void mqttPoll() {
-  #if MQTT_LIBRARY == 0 // PubSubClient
-    client.loop();
-  #elif MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.poll();
-  #endif
-  // For AsyncMQTTClient, no loop needed
+  client.loop();
 }
 
-bool mqttPublish(const char* topic, const char* payload, bool retained, int qos = 0) {
-  #if MQTT_LIBRARY == 0 // PubSubClient
-    return client.publish(topic, payload, retained);
-  #elif MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.beginMessage(topic, retained, qos);
-    client.print(payload);
-    return client.endMessage() != 0;
-  #else // AsyncMQTTClient
-    return client.publish(topic, qos, retained, payload);
-  #endif
+bool mqttPublish(const char* topic, const char* payload, bool retained) {
+  return client.publish(topic, payload, retained);
 }
 
-bool mqttPublishJson(const String& topic, JsonDocument& json, bool retained, int qos = 0) {
+bool mqttPublishJson(const String& topic, JsonDocument& json, bool retained) {
   size_t payloadSize = measureJson(json) + 1;
   std::unique_ptr<char[]> payload(new char[payloadSize]);
   size_t bytesWritten = serializeJson(json, payload.get(), payloadSize);
@@ -124,124 +75,32 @@ bool mqttPublishJson(const String& topic, JsonDocument& json, bool retained, int
     Serial.println("Failed to serialize MQTT JSON payload");
     return false;
   }
-  return mqttPublish(topic.c_str(), payload.get(), retained, qos);
+  return mqttPublish(topic.c_str(), payload.get(), retained);
 }
-
-void mqttSetConnectionTimeout(int timeout) {
-  #if MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.setConnectionTimeout(timeout);
-  #elif MQTT_LIBRARY == 2 // AsyncMQTTClient
-    // AsyncMQTTClient uses setKeepAlive
-  #endif
-}
-
-void mqttSetKeepAliveInterval(int interval) {
-  #if MQTT_LIBRARY == 0 // PubSubClient
-    // PubSubClient uses setKeepAlive in connect
-  #elif MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.setKeepAliveInterval(interval);
-  #else // AsyncMQTTClient
-    client.setKeepAlive(interval);
-  #endif
-}
-
-void mqttSetId(const char* clientId) {
-  #if MQTT_LIBRARY == 0 // PubSubClient
-    // PubSubClient sets ID in connect
-  #elif MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.setId(clientId);
-  #else // AsyncMQTTClient
-    client.setClientId(clientId);
-  #endif
-}
-
-#if MQTT_LIBRARY != 0 // pubsubclient does not support mqttset username/password
-void mqttSetUsernamePassword(const char* user, const char* pass) {
-  #if MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.setUsernamePassword(user, pass);
-  #else // AsyncMQTTClient
-    client.setCredentials(user, pass);
-  #endif
-}
-#endif
 
 String mqttWillTopic() {
   return host + "/" + String(Status_Topic);
 }
 
 bool mqttConnect(const char* server, int port) {
-  #if MQTT_LIBRARY == 0 // PubSubClient
-    client.setServer(server, port);
-    client.setBufferSize(2048); // For longer discoverymessages
-    String willTopic = mqttWillTopic();
-    bool connected;
-    if (usemqttauthentication) {
-      connected = client.connect(host.c_str(), mqttuser.c_str(), mqttpass.c_str(), willTopic.c_str(), 1, true, "offline");
-    } else {
-      connected = client.connect(host.c_str(), NULL, NULL, willTopic.c_str(), 1, true, "offline");
-    }
-    if (connected) {
-      mqttPublish(willTopic.c_str(), "online", true, 1);
-    }
-    return connected;
-  #elif MQTT_LIBRARY == 1 // ArduinoMqttClient
-    return client.connect(server, port);
-  #else // AsyncMQTTClient
-    client.setServer(server, port);
-    String willTopic = mqttWillTopic();
-    client.setWill(willTopic.c_str(), 1, true, "offline");
-    client.setClientId(mqttClientId.c_str());
-    client.setKeepAlive(300);
-    if (usemqttauthentication) {
-      client.setCredentials(mqttuser.c_str(), mqttpass.c_str());
-    }
-    client.connect();
-    return true; // Async connect started
-  #endif
+  client.setServer(server, port);
+  client.setBufferSize(2048); // For longer discoverymessages
+  String willTopic = mqttWillTopic();
+  bool connected;
+  if (usemqttauthentication) {
+    connected = client.connect(host.c_str(), mqttuser.c_str(), mqttpass.c_str(), willTopic.c_str(), 1, true, "offline");
+  } else {
+    connected = client.connect(host.c_str(), NULL, NULL, willTopic.c_str(), 1, true, "offline");
+  }
+  if (connected) {
+    mqttPublish(willTopic.c_str(), "online", true);
+  }
+  return connected;
 }
 
 void mqttUnsubscribe(const char* topic) {
-  #if MQTT_LIBRARY == 0 // PubSubClient
-    client.unsubscribe(topic);
-  #elif MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.unsubscribe(topic);
-  #else // AsyncMQTTClient
-    client.unsubscribe(topic);
-  #endif
+  client.unsubscribe(topic);
 }
-
-void mqttOnMessage(void (*callback)(int)) {
-  #if MQTT_LIBRARY == 1 // ArduinoMqttClient
-    client.onMessage(callback);
-  #endif
-  // For AsyncMQTTClient, set in setup
-}
-
-#if MQTT_LIBRARY == 1 // ArduinoMqttClient
-void onMessageCallback(int messageSize) {
-  // Read topic and payload
-  String topic = client.messageTopic();
-  String payload = client.readString();
-
-  // Convert to old format for compatibility (optional, if you don't want to adjust the rest of the code)
-  char topicChar[topic.length() + 1];
-  topic.toCharArray(topicChar, topic.length() + 1);
-  char payloadChar[payload.length() + 1];
-  payload.toCharArray(payloadChar, payload.length() + 1);
-
-  // Call the old logic (adjust if necessary)
-  MQTTcallback(topicChar, (byte*)payloadChar, payload.length());
-}
-#endif
-
-
-
-// For PubSubClient callback
-#if MQTT_LIBRARY == 0 // PubSubClient
-void mqttSetCallback(void (*callback)(char*, byte*, unsigned int)) {
-  client.setCallback(callback);
-}
-#endif
 
 
 
@@ -720,13 +579,7 @@ void handleGetInfo()
   json["currentTime"] = timeClient.getFormattedTime();
   json["uptime"] = getUptimeString();
   json["compile_date"] = String(compile_date);
-  #if MQTT_LIBRARY == 0
   json["mqttLibrary"] = "PubSubClient";
-  #elif MQTT_LIBRARY == 1
-  json["mqttLibrary"] = "ArduinoMqttClient";
-  #else
-  json["mqttLibrary"] = "AsyncMQTTClient";
-  #endif
   
   serializeJson(json, buf, sizeof(buf)); 
   server.send(200, "application/json", buf);       //Response to the HTTP request
@@ -1029,8 +882,13 @@ void handleNotFound()
   Info("HandleNotFound: " + server.uri());
   // captive portal: send every unknown request (and the root) to the settings page
   if (apMode && (server.uri() == "/" || !LittleFS.exists(server.uri()))) {
-    server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/settings.html", true);
-    server.send(302, "text/plain", "");
+    if (LittleFS.exists("/settings.html")) {
+      server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/settings.html", true);
+      server.send(302, "text/plain", "");
+    } else {
+      server.send(200, "text/html; charset=UTF-8",
+                  "Settings page not found. <a href=\"/upload\">Click here to upload the GUI files</a>.");
+    }
     return;
   }
   // first, try to serve the requested file from flash
@@ -1443,7 +1301,7 @@ float GetBoilerSetpointFromOutsideTemperature(float CurrentInsideTemperature, fl
 
 bool selectOutsideTemperature()
 {
-  if (mqttoutsidetemptopic.length() > 0 && networkReady() && outsideTemperatureReceived &&
+  if (mqttoutsidetemptopic.length() > 0 && outsideTemperatureReceived &&
       millis() - t_last_outsidetempreceived <= MQTTTemperatureTimeoutInMillis) {
     outside_Temperature = mqttOutsideTemperature;
     return true;
@@ -2055,7 +1913,7 @@ bool handleMQTTTopicChange(String& topicVar, const String& newValue) {
     mqttUnsubscribe(topicVar.c_str()); // Unsubscribe from old topic
   }
   topicVar = newValue;
-  mqttSubscribe(topicVar.c_str(), 0);    // Subscribe to new topic
+  mqttSubscribe(topicVar.c_str());    // Subscribe to new topic
   DelayedSaveConfig();
   return true;
 }
@@ -2208,7 +2066,7 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
 }
 
 void SubScribeToDomoticz() {
-  mqttSubscribe(domoticzoutputtopic.c_str(), 0);
+  mqttSubscribe(domoticzoutputtopic.c_str());
 }
 
 void reconnect()
@@ -2220,19 +2078,6 @@ void reconnect()
     }
     if (!mqttConnected()) {
       Serial.print("Attempting MQTT connection...");
-      String clientId = "esp_ot_" + WiFi.macAddress();
-      clientId.replace(":", "");
-      mqttSetId(clientId.c_str());  // Set unique client ID based on MAC
-      mqttSetKeepAliveInterval(300);  // Keep-alive in seconden
-      mqttClientId = clientId;
-      #if MQTT_LIBRARY != 0
-      if (usemqttauthentication) {
-        mqttSetUsernamePassword(mqttuser.c_str(), mqttpass.c_str());
-      }
-      #endif
-      #if MQTT_LIBRARY == 2
-      mqttConnect(mqttserver.c_str(), mqttport);
-      #else
       bool mqttconnected = mqttConnect(mqttserver.c_str(), mqttport);
       if (mqttconnected) {
         if (!firstPublishDone) {
@@ -2248,7 +2093,6 @@ void reconnect()
         Serial.print("failed, rc=");
         Serial.print(mqttConnectError());
       }
-      #endif
     }
   }
 }
@@ -2272,7 +2116,7 @@ void publishMQTTDiscoveryConfig(const char* component_type, const char* uniquena
   json["unique_id"] = host + "_" + String(uniquename);
   json["availability_topic"] = mqttWillTopic();
   addDeviceToJson(&json);
-  mqttPublishJson(discoveryTopic, json, mqttpersistence, MQTT_QOS_CONFIG);
+  mqttPublishJson(discoveryTopic, json, mqttpersistence);
 }
 
 void PublishMQTTSwitch(const char* uniquename)
@@ -2282,7 +2126,7 @@ void PublishMQTTSwitch(const char* uniquename)
   json["cmd_t"] = CommandTopic(uniquename);
   json["stat_t"] = LightStateTopic(uniquename);
   publishMQTTDiscoveryConfig("light", uniquename, json);
-  mqttSubscribe(CommandTopic(uniquename).c_str(), 0);
+  mqttSubscribe(CommandTopic(uniquename).c_str());
 }
 
 bool UpdateMQTTSwitch(const char* uniquename, bool& currentValue, bool newValue, bool force)
@@ -2290,7 +2134,7 @@ bool UpdateMQTTSwitch(const char* uniquename, bool& currentValue, bool newValue,
   if (skipUpdate(force)) return false;
   if (force || currentValue != newValue) {
     if (networkReady()) {
-      mqttPublish(LightStateTopic(uniquename).c_str(), newValue?"ON":"OFF", mqttpersistence, MQTT_QOS_STATE);
+      mqttPublish(LightStateTopic(uniquename).c_str(), newValue?"ON":"OFF", mqttpersistence);
     }
     currentValue = newValue;
     return true;
@@ -2305,7 +2149,7 @@ void PublishMQTTButton(const char* uniquename)
   json["cmd_t"] = host+"/button/"+String(uniquename)+"/set";
   json["payload_press"] = "PRESS";
   publishMQTTDiscoveryConfig("button", uniquename, json);
-  mqttSubscribe((host+"/button/"+String(uniquename)+"/set").c_str(), 0);
+  mqttSubscribe((host+"/button/"+String(uniquename)+"/set").c_str());
   if (String(uniquename).equals(String(Reset_Device_Name))) {
     resetButtonSubscribeTime = millis();
   }
@@ -2332,7 +2176,7 @@ void UpdateMQTTBinarySensor(const char* uniquename, bool& currentValue, bool new
     if (networkReady()) {
       JsonDocument json;
       json["value"] = newValue;
-      mqttPublishJson(BinarySensorStateTopic(uniquename), json, mqttpersistence, MQTT_QOS_STATE);
+      mqttPublishJson(BinarySensorStateTopic(uniquename), json, mqttpersistence);
     }
     currentValue = newValue;
   }
@@ -2364,7 +2208,7 @@ bool UpdateMQTTNumberSensor(const char* uniquename, float& currentValue, float n
     if (networkReady()) {
       JsonDocument json;
       json["value"] =  float(int(newValue*100))/100;
-      mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence, MQTT_QOS_STATE);
+      mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence);
     }
     currentValue = newValue;
     return true;
@@ -2391,7 +2235,7 @@ void UpdateMQTTPercentageSensor(const char* uniquename, float& currentValue, flo
     if (networkReady()) {
       JsonDocument json;
       json["value"] = newValue;
-      mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence, 0);
+      mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence);
     }
     currentValue = newValue;
   }
@@ -2415,7 +2259,7 @@ void UpdateMQTTFaultCodeSensor(const char* uniquename, unsigned char& currentVal
     if (networkReady()) {
       JsonDocument json;
       json["value"] = newValue;
-      mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence, 0);
+      mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence);
     }
     currentValue = newValue;
   }
@@ -2446,8 +2290,8 @@ void PublishMQTTSetpoint(const char* uniquename, int mintemp, int maxtemp, bool 
   json["mode_cmd_t"] = ClimateStateTopic(uniquename) + "/mode/set";
   json["mode_stat_tpl"] =  "{{ {"+String(OFF)+": \"off\", "+String(HEAT)+": \"heat\", "+String(COOL)+": \"cool\", "+String(AUTO)+": \"auto\"}[value_json.value] | default('off') }}";
   publishMQTTDiscoveryConfig("climate", uniquename, json);
-  mqttSubscribe((ClimateStateTopic(uniquename) + "/mode/set").c_str(), 0);
-  mqttSubscribe((ClimateStateTopic(uniquename) + "/cmd_temp").c_str(), 0);
+  mqttSubscribe((ClimateStateTopic(uniquename) + "/mode/set").c_str());
+  mqttSubscribe((ClimateStateTopic(uniquename) + "/cmd_temp").c_str());
 }
 
 void UpdateMQTTSetpointTemperature(const char* uniquename, float value, bool force)
@@ -2456,7 +2300,7 @@ void UpdateMQTTSetpointTemperature(const char* uniquename, float value, bool for
   if (networkReady()) {
     JsonDocument json;
     json["value"] = value;
-    mqttPublishJson(ClimateStateTopic(uniquename) + "/Air_temperature", json, mqttpersistence, 0);
+    mqttPublishJson(ClimateStateTopic(uniquename) + "/Air_temperature", json, mqttpersistence);
   }
 }
 
@@ -2472,7 +2316,7 @@ void PublishMQTTNumber(const char* uniquename, int min, int max, float step, boo
   json["unit_of_measurement"] = "°C";
   json["mode"] = isSlider ? "slider" : "box";
   publishMQTTDiscoveryConfig("number", uniquename, json);
-  mqttSubscribe(NumberCommandTopic(uniquename).c_str(), 0);
+  mqttSubscribe(NumberCommandTopic(uniquename).c_str());
 }
 
 bool UpdateMQTTNumber(const char* uniquename, float& currentValue, float newValue, float tolerance, bool force)
@@ -2480,7 +2324,7 @@ bool UpdateMQTTNumber(const char* uniquename, float& currentValue, float newValu
   if (skipUpdate(force)) return false;
   if (force || fabs(currentValue - newValue) > tolerance) {
     if (networkReady()) {
-      mqttPublish((host+"/number/"+String(uniquename)+"/state").c_str(), String(newValue).c_str(), mqttpersistence, 0);
+      mqttPublish((host+"/number/"+String(uniquename)+"/state").c_str(), String(newValue).c_str(), mqttpersistence);
     }
     currentValue = newValue;
     return true;
@@ -2495,7 +2339,7 @@ void PublishMQTTText(const char* uniquename)
   json["stat_t"] = TextStateTopic(uniquename);
   json["cmd_t"] = host+"/text/"+String(uniquename)+"/set";
   publishMQTTDiscoveryConfig("text", uniquename, json);
-  mqttSubscribe((host+"/text/"+String(uniquename)+"/set").c_str(), 0);
+  mqttSubscribe((host+"/text/"+String(uniquename)+"/set").c_str());
 }
 
 void UpdateMQTTText(const char* uniquename, String& currentValue, String newValue, bool force)
@@ -2503,7 +2347,7 @@ void UpdateMQTTText(const char* uniquename, String& currentValue, String newValu
   if (skipUpdate(force)) return;
   if (force || !newValue.equals(currentValue)) {
     if (networkReady()) {
-      mqttPublish(TextStateTopic(uniquename).c_str(), newValue.c_str(), mqttpersistence, 0);
+      mqttPublish(TextStateTopic(uniquename).c_str(), newValue.c_str(), mqttpersistence);
     }
   }
   currentValue = newValue;
@@ -2524,7 +2368,7 @@ bool UpdateMQTTTextSensor(const char* uniquename, const char* value, bool force)
   if (networkReady()) {
     JsonDocument json;
     json["value"] = value;
-    return mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence, 0);
+    return mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence);
   }
   return false;
 }
@@ -2544,7 +2388,7 @@ void PublishMQTTCurvatureSelect(const char* uniquename)
   options.add("large");
   options.add("extralarge");
   publishMQTTDiscoveryConfig("select", uniquename, json);
-  mqttSubscribe((host+"/select/"+String(uniquename)+"/set").c_str(), 0);
+  mqttSubscribe((host+"/select/"+String(uniquename)+"/set").c_str());
 }
 
 void UpdateMQTTCurvatureSelect(const char* uniquename, int value, bool force)
@@ -2553,7 +2397,7 @@ void UpdateMQTTCurvatureSelect(const char* uniquename, int value, bool force)
   if (networkReady()) {
     JsonDocument json;
     json["curvature"] = getCurvatureStringFromInt(value);
-    mqttPublishJson(SelectStateTopic(uniquename), json, mqttpersistence, 0);
+    mqttPublishJson(SelectStateTopic(uniquename), json, mqttpersistence);
   }
 }
 
@@ -2580,7 +2424,7 @@ void UpdateMQTTSetpointMode(const char* uniquename, int value, bool force)
   if (networkReady()) {
     JsonDocument json;
     json["value"] = value;
-    mqttPublishJson(ClimateStateTopic(uniquename) + "/mode", json, mqttpersistence, 0);
+    mqttPublishJson(ClimateStateTopic(uniquename) + "/mode", json, mqttpersistence);
   }
 }
 
@@ -2592,7 +2436,7 @@ bool UpdateMQTTSetpoint(const char* uniquename, float& currentValue, float newVa
     if (networkReady()) {
       JsonDocument json;
       json["seltemp"] = newValue;
-      mqttPublishJson(ClimateStateTopic(uniquename) + "/state", json, mqttpersistence, 0);
+      mqttPublishJson(ClimateStateTopic(uniquename) + "/state", json, mqttpersistence);
     }
     currentValue = newValue;
     return true;
@@ -2654,11 +2498,11 @@ String getUptimeString() {
 void SubscribeToTempTopics() {
   if (mqtttemptopic.length()>0 && mqtttemptopic.toInt()==0) {
     Info("Subscribing to temperature topic: " + mqtttemptopic);
-    mqttSubscribe(mqtttemptopic.c_str(), 0);
+    mqttSubscribe(mqtttemptopic.c_str());
   }
   if (mqttoutsidetemptopic.length()>0 && mqttoutsidetemptopic.toInt()==0) {
     Info("Subscribing to outside temperature topic: " + mqttoutsidetemptopic);
-    mqttSubscribe(mqttoutsidetemptopic.c_str(), 0);
+    mqttSubscribe(mqttoutsidetemptopic.c_str());
   }
 }
 
@@ -3056,41 +2900,8 @@ void setup()
   // Start OpenTherm
   ot.begin(handleInterrupt);
 
-  // MQTT
-  // MQTT.setServer(mqttserver.c_str(), mqttport); // server details verwijderd, gebeurt in connect
-  // MQTT.setBufferSize(1024); // discovery messages are longer than default max buffersize(!) verwijderd, niet nodig
-
-// Limit blocking times on sockets to reduce stalls during network issues
   espClient.setTimeout(500);   // WiFiClient read timeout in ms
-  mqttSetConnectionTimeout(250);     // ArduinoMqttClient connection timeout in ms (halve seconde)
-  mqttSetKeepAliveInterval(300);        // Keep-alive in seconden
-
-  #if MQTT_LIBRARY == 0
-    mqttSetCallback(MQTTcallback);
-  #elif MQTT_LIBRARY == 1
-    mqttOnMessage(onMessageCallback); // listen to callbacks
-  #else
-    // AsyncMQTTClient callbacks
-    client.onConnect([](bool sessionPresent) {
-      Info("AsyncMQTT connected");
-      if (mqtttemptopic.toInt()>0 or mqttoutsidetemptopic.toInt()>0) { // apparently it is a domoticz idx. So listen to domoticz/out
-        SubScribeToDomoticz();
-      }
-      if (!firstPublishDone) {
-        sensorIndex = 0; // Reset sensor index for discovery (only on first connect)
-        PublishAllMQTTSensors();
-      }
-      String willTopic = mqttWillTopic();
-      mqttPublish(willTopic.c_str(), "online", true, 1);
-    });
-    client.onDisconnect([](AsyncMqttClientDisconnectReason reason) {
-      Error("AsyncMQTT disconnected");
-    });
-    client.onMessage([](char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t len, size_t index, size_t total) {
-      // Call the common MQTT callback
-      MQTTcallback(topic, (byte*)payload, (unsigned int)len);
-    });
-  #endif
+  client.setCallback(MQTTcallback);
 }
 
 // Loop Code
