@@ -187,7 +187,8 @@ When you upload new code (using PlatformIO), all files in the `data` directory w
 ### First Time setup
 For connecting to wifi:
 - if the device cannot connect to wifi it starts an open hotspot called "domesphelper"
-- the device continues trying to connect in the background; the hotspot stops when WiFi connects
+- the device retries WiFi while the hotspot is unused; retries pause while a client is connected so setup is not interrupted
+- after the last client disconnects, retries resume after 30 seconds; the hotspot stops when WiFi connects
 - on your laptop/PC: connect to that hotspot; the captive portal opens the settings page (or browse to http://192.168.4.1/settings.html)
 - the hotspot has no internet access; if prompted, choose to stay connected
 - the serial monitor at 115200 baud reports WiFi retries, hotspot clients, the reason for stopping the hotspot, and file transfer sizes

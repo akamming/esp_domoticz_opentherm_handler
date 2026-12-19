@@ -393,6 +393,8 @@ ESP8266WebServer server(httpport);    //Web server object. Will be listening in 
 DNSServer dnsServer;
 bool apMode = false;
 unsigned long lastWifiRetryMillis = 0;
+bool apWifiRetryInProgress = false;
+bool previousWifiAutoReconnect = true;
 WiFiEventHandler wifiModeHandler;
 WiFiEventHandler wifiConnectedHandler;
 WiFiEventHandler wifiDisconnectedHandler;
@@ -2868,6 +2870,14 @@ void connectWifiOrStartAP()
     Serial.println("Failed to start WiFi hotspot");
     return;
   }
+  previousWifiAutoReconnect = WiFi.getAutoReconnect();
+  if (!WiFi.setAutoReconnect(false)) {
+    Serial.println("Failed to disable automatic WiFi reconnect while hotspot is active");
+  }
+  apWifiRetryInProgress = !WiFi.disconnect(false, false);
+  if (apWifiRetryInProgress) {
+    Serial.println("Failed to stop the initial WiFi connection attempt");
+  }
   dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
   if (!dnsServer.start(53, "*", WiFi.softAPIP())) {
     Serial.println("Failed to start captive portal DNS");
@@ -3176,21 +3186,44 @@ void loop()
         if (WiFi.softAPdisconnect(true)) {
           dnsServer.stop();
           apMode = false;
+          if (!WiFi.setAutoReconnect(previousWifiAutoReconnect)) {
+            Serial.println("Failed to restore automatic WiFi reconnect");
+          }
           Serial.println("WiFi connected, hotspot stopped");
         } else {
           Serial.println("Failed to stop WiFi hotspot");
         }
       } else {
         dnsServer.processNextRequest();
-        if (millis() - lastWifiRetryMillis >= WIFI_RETRY_INTERVAL_MS) {
+        unsigned int hotspotClients = WiFi.softAPgetStationNum();
+        if (hotspotClients > 0) {
+          lastWifiRetryMillis = millis();
+          if (apWifiRetryInProgress) {
+            if (WiFi.disconnect(false, false)) {
+              apWifiRetryInProgress = false;
+              Serial.printf("[%lu ms] WiFi retry paused while hotspot is in use\n", millis());
+            } else {
+              Serial.println("Failed to pause WiFi retry while hotspot is in use");
+            }
+          }
+        } else if (apWifiRetryInProgress && millis() - lastWifiRetryMillis >= WIFI_CONNECT_TIMEOUT_MS) {
+          if (WiFi.disconnect(false, false)) {
+            apWifiRetryInProgress = false;
+            Serial.printf("[%lu ms] WiFi retry timed out\n", millis());
+          } else {
+            Serial.println("Failed to stop timed-out WiFi retry");
+          }
+        } else if (!apWifiRetryInProgress && millis() - lastWifiRetryMillis >= WIFI_RETRY_INTERVAL_MS) {
           lastWifiRetryMillis = millis();
           if (wifissid.length() > 0) {
             Serial.printf("[%lu ms] Retrying configured WiFi; status %d, hotspot channel %d, clients %u\n",
-                          millis(), wifiStatus, WiFi.channel(), static_cast<unsigned int>(WiFi.softAPgetStationNum()));
+                          millis(), wifiStatus, WiFi.channel(), hotspotClients);
+            apWifiRetryInProgress = true;
             WiFi.begin(wifissid.c_str(), wifipass.c_str());
           } else if (WiFi.SSID().length() > 0) {
             Serial.printf("[%lu ms] Retrying stored WiFi; status %d, hotspot channel %d, clients %u\n",
-                          millis(), wifiStatus, WiFi.channel(), static_cast<unsigned int>(WiFi.softAPgetStationNum()));
+                          millis(), wifiStatus, WiFi.channel(), hotspotClients);
+            apWifiRetryInProgress = true;
             WiFi.begin();
           } else {
             Serial.printf("[%lu ms] WiFi retry skipped: no credentials available\n", millis());
