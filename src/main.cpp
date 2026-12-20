@@ -3055,7 +3055,19 @@ void setup()
   });
 
   ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
-    Debug("OTA Progress: " + String(progress / (total / 100))+ "%");
+    unsigned int percent = total > 0 ? (unsigned int)((uint64_t)progress * 100 / total) : 0;
+    Debug("OTA Progress: " + String(percent) + "%");
+
+    // Info line with progress bar at every 5%
+    static unsigned int lastLoggedStep = 101;
+    unsigned int step = percent / 5;
+    if (step != lastLoggedStep) {
+      lastLoggedStep = step;
+      char bar[21];
+      for (unsigned int i = 0; i < 20; i++) bar[i] = i < step ? '#' : '-';
+      bar[20] = '\0';
+      Info("OTA progress: [" + String(bar) + "] " + String(percent) + "%");
+    }
   });
   
   ArduinoOTA.onError([](ota_error_t error) {
