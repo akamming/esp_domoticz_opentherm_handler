@@ -2,6 +2,18 @@ Home Assistant Example:
 ![hadashboard](https://github.com/akamming/esp_domoticz_opentherm_handler/blob/master/ha%20dashboard%20example.png)
 (see sample YAML on the bottom of this document)
 
+> **⚠️ WARNING: the WiFi mechanism has changed.**
+> WiFi (SSID and password) is now configured on the **settings page** of the device. Before updating the firmware, first upload the latest `settings.html` (see "Uploading GUI files to the device"); otherwise the old settings page does not contain the WiFi settings and you cannot configure WiFi afterwards.
+> After the update, check the WiFi settings on the settings page and enter them if needed (see "First Time setup").
+>
+> **If you did not upload the new `settings.html` first and now cannot change the WiFi settings:** upload it afterwards using PlatformIO:
+> - In VS Code: open the project, select the right environment (`d1_mini_ota`, or `d1_mini_serial` if the device is connected via USB), then open the PlatformIO sidebar > *Project Tasks* > the environment > *Platform* > **Upload Filesystem Image** (or press `Ctrl+Shift+P` > *PlatformIO: Upload File System Image*).
+> - Or from a terminal:
+>   - over the air: `pio run -e d1_mini_ota -t uploadfs`
+>   - via USB: `pio run -e d1_mini_serial -t uploadfs`
+>
+> Note: uploading a filesystem image replaces the LittleFS contents, including `config.json`; see "Uploading GUI files to the device" on how to preserve your configuration. If the device cannot connect to WiFi it starts the open "domesphelper" hotspot, which you can use to reach the device (http://192.168.4.1) during this process.
+
 ## Functionality
 Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm_library:
 - The firmware sets up a connection with the boiler
