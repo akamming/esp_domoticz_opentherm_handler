@@ -219,6 +219,7 @@ unsigned long t_last_outsidetempreceived=0; // Time when last MQTT temp was rece
 unsigned long t_save_config; // timestamp for delayed save
 unsigned long t_last_mqtt_try_connect = millis()-MQTTConnectTimeoutInMillis; // the last time we tried to connect to mqtt server
 unsigned long coolingOffConditionStart = 0; // Timestamp when cooling off condition was first met
+unsigned long t_last_state_summary = 0;
 bool ClimateConfigSaved=true;
 float insideTempAt[60];
 float outsidetemp[NUMBEROFMEASUREMENTS];
@@ -487,7 +488,7 @@ void handleResetWifiCredentials() {
 
 
 void handleGetSensors() {
-  Info("Getting the sensors");
+  Debug("HTTP GetSensors request");
   SendHTTP("GetSensors","OK"); // Add actual sensor data here
 }
 
@@ -505,7 +506,7 @@ void handleHTTPToggle(const String& argName, bool& targetVar, const String& enab
 }
 
 void handleCommand() {
-  Info("Handling Command: Number of args received: "+server.args());
+  Debug("Handling HTTP command: " + String(server.args()) + " arguments received");
   String Statustext="Unknown Command";
 
   // blink the LED, so we can see a command was sent
@@ -554,7 +555,7 @@ void handleCommand() {
 
 void handleGetInfo()
 {
-  Info("GetInfo");
+  Debug("HTTP GetInfo request");
   JsonDocument json;
   char buf[2048];
   json["heap"] = ESP.getFreeHeap();
@@ -628,7 +629,7 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
 
 void handleGetConfig()
 {
-  Info("GetConfig");
+  Debug("HTTP GetConfig request");
   JsonDocument json;
 
   // First load config from file
@@ -664,7 +665,7 @@ void handleGetConfig()
 }
 
 void handleConfigJsonFile() {
-  Info("Config JSON file requested");
+  Debug("HTTP config JSON request");
   if (LittleFS.exists(CONFIGFILE)) {
     File configFile = LittleFS.open(CONFIGFILE, "r");
     if (configFile) {
@@ -772,7 +773,7 @@ void handleWifiScanResults() {
 }
 
 void handleSaveConfig() {
-  Info("handleSaveConfig");
+  Debug("HTTP save configuration request");
   String Message;
 
   // try to deserialize
@@ -858,7 +859,7 @@ void handleSaveConfig() {
 }
 
 void handleRemoveConfig() {
-  Info("handleRemoveConfig");
+  Debug("HTTP remove configuration request");
   
   if (LittleFS.exists(CONFIGFILE)) {
     Info("Config file exists, removing configfile");
@@ -875,7 +876,7 @@ void handleRemoveConfig() {
 }
 
 void handleReset() {
-  Info("handleReset");
+  Info("Device reset requested");
   
   server.send(200, "text/plain", "Device Reset");
   delay(500); // wait for server send to finish
@@ -966,7 +967,7 @@ void handleDelete() {
 
 void handleNotFound()
 {
-  Info("HandleNotFound: " + server.uri());
+  Debug("HTTP request not matched: " + server.uri());
   // captive portal: send every unknown request (and the root) to the settings page
   if (apMode && (server.uri() == "/" || !LittleFS.exists(server.uri()))) {
     if (LittleFS.exists("/settings.html")) {
@@ -1021,7 +1022,7 @@ void readConfig()
 {
   if (LittleFS.exists(CONFIGFILE)) {
     //file exists, reading and loading
-    Debug("reading config file");
+    Debug("Reading configuration file");
     File configFile = LittleFS.open(CONFIGFILE, "r");
     if (configFile) {
       size_t size = configFile.size();
@@ -1076,6 +1077,7 @@ void readConfig()
         Weather_Dependent_Mode = json["weatherDependentMode"].is<bool>() ? json["weatherDependentMode"].as<bool>() : DEFAULT_WEATHERDEPENDENTMODE;
         Holiday_Mode = json["holidayMode"].is<bool>() ? json["holidayMode"].as<bool>() : DEFAULT_HOLIDAYMODE;
         configFile.close();
+        Info("Configuration loaded");
         return;
       }
       configFile.close();
@@ -1118,6 +1120,7 @@ void readConfig()
   Holiday_Mode = DEFAULT_HOLIDAYMODE;
   // Save the new config file with defaults
   SaveConfig();
+  Info("No configuration file found; using defaults");
 }
 
 void SaveConfig()
@@ -1171,6 +1174,7 @@ void SaveConfig()
     serializeJson(json, configFile);
     configFile.close();
     Debug("Configfile saved");
+    Info("Configuration saved");
   }  
 
   ClimateConfigSaved=true;
@@ -1355,7 +1359,7 @@ void UpdatePID(float setpoint,float temperature)
       D=MaxBoilerTemp-P-I;
     }
   }
-  Info("PID Mode, PID=("+String(P)+","+String(I)+","+String(D)+"), total: "+String(P+I+D));
+  Debug("PID Mode, PID=("+String(P)+","+String(I)+","+String(D)+"), total: "+String(P+I+D));
 }
 
 float GetBoilerSetpointFromOutsideTemperature(float CurrentInsideTemperature, float CurrentOutsideTemperature, bool useRoomCompensation)
@@ -1556,17 +1560,60 @@ void handleClimateProgram()
 
 void handleSetBoilerStatus() {
   // enable/disable heating, hotwater, heating and get status from opentherm connection and boiler (if it can be reached)
+  static bool communicationKnown = false;
+  static bool communicationLost = false;
+  static bool previousCentralHeating = false;
+  static bool previousHotWater = false;
+  static bool previousCooling = false;
+  static bool previousFlame = false;
+  static bool previousFault = false;
+  static bool stateKnown = false;
+
   Debug("ot.setBoilerStatus(CH="+String(enableCentralHeating)+", HW="+String(enableHotWater)+", Cooling="+String(enableCooling)+")");
   unsigned long response = ot.setBoilerStatus(enableCentralHeating, enableHotWater, enableCooling);
   responseStatus = ot.getLastResponseStatus();
   if (responseStatus == OpenThermResponseStatus::SUCCESS) {
     // Yes we have a connection, update statuses
+    if (!communicationKnown || communicationLost) {
+      Info("OpenTherm boiler communication established");
+    }
+    communicationKnown = true;
+    communicationLost = false;
+
     Flame=ot.isFlameOn(response);
     CentralHeating=ot.isCentralHeatingActive(response);
     HotWater=ot.isHotWaterActive(response);
     Cooling=ot.isCoolingActive(response);
     Fault=ot.isFault(response);
     Diagnostic=ot.isDiagnostic(response);
+
+    if (stateKnown) {
+      if (CentralHeating != previousCentralHeating) {
+        Info("Central heating " + String(CentralHeating ? "activated" : "deactivated"));
+      }
+      if (HotWater != previousHotWater) {
+        Info("Hot water " + String(HotWater ? "activated" : "deactivated"));
+      }
+      if (Cooling != previousCooling) {
+        Info("Cooling " + String(Cooling ? "activated" : "deactivated"));
+      }
+      if (Flame != previousFlame) {
+        Info("Boiler flame " + String(Flame ? "on" : "off"));
+      }
+      if (Fault != previousFault) {
+        if (Fault) {
+          Error("Boiler fault detected");
+        } else {
+          Info("Boiler fault cleared");
+        }
+      }
+    }
+    previousCentralHeating = CentralHeating;
+    previousHotWater = HotWater;
+    previousCooling = Cooling;
+    previousFlame = Flame;
+    previousFault = Fault;
+    stateKnown = true;
 
     String boilerTemperature = boilerTemperatureValid ? String(boiler_Temperature, 1) + " C" : "n/a";
     String outsideTemperature = selectOutsideTemperature() ? String(outside_Temperature, 1) + " C" : "n/a";
@@ -1594,14 +1641,23 @@ void handleSetBoilerStatus() {
       UpdateMQTTPercentageSensor(Modulation_Name, mqtt_modulation, modulation, false);
     }
     // Execute the next command in the next call
-  } else if (responseStatus == OpenThermResponseStatus::NONE) {
+  } else {
+    if (!communicationKnown) {
+      Error("OpenTherm boiler communication unavailable");
+    } else if (!communicationLost) {
+      Error("OpenTherm boiler communication lost");
+    }
+    communicationKnown = true;
+    communicationLost = true;
+    if (responseStatus == OpenThermResponseStatus::NONE) {
       Debug("Opentherm Error: OpenTherm is not initialized");
-  } else if (responseStatus == OpenThermResponseStatus::INVALID) {
+    } else if (responseStatus == OpenThermResponseStatus::INVALID) {
       Debug("Opentherm Error: Invalid response " + String(response, HEX));
-  } else if (responseStatus == OpenThermResponseStatus::TIMEOUT) {
+    } else if (responseStatus == OpenThermResponseStatus::TIMEOUT) {
       Debug("Opentherm Error: Response timeout");
-  }  else {
+    } else {
       Debug("Opentherm Error: unknown error");
+    }
   }
 }
 
@@ -1734,6 +1790,17 @@ void handleGetThermostatTemperature()
   currentTemperature = sensors.getTempCByIndex(0);
   localTemperatureValid = isfinite(currentTemperature) &&
                           currentTemperature >= -55 && currentTemperature <= 125;
+  static bool sensorStatusKnown = false;
+  static bool previousSensorValid = false;
+  if (!sensorStatusKnown || localTemperatureValid != previousSensorValid) {
+    if (localTemperatureValid) {
+      Info("Local thermostat temperature sensor became available");
+    } else {
+      Error("Local thermostat temperature sensor became unavailable");
+    }
+    sensorStatusKnown = true;
+  }
+  previousSensorValid = localTemperatureValid;
 
   if (mqtttemptopic.length()==0 && localTemperatureValid) {
     SetMQTTTemperature(currentTemperature);
@@ -1804,7 +1871,7 @@ bool HandleClimateMode(const char* mode)
     InitPID();
 
     if (String(mode).equals("off") or String(mode).equals("heat") or String(mode).equals("cool") or String(mode).equals("auto")) {
-      Info("Setting clime mode to "+String(mode));
+      Info("Climate mode changed to " + String(mode));
       climate_Mode=mode;
       if (String(mode).equals("off")) {
         // when setting to off, also correct boiler setpoint to prevent unwanted heating
@@ -1870,9 +1937,13 @@ bool HandleDHWMode(const char* mode)
 {
   bool succeeded=true;
   if (String(mode).equals("off")) {
+    bool changed = enableHotWater;
     enableHotWater=false;
+    if (changed) Info("Domestic hot water disabled");
   } else if (String(mode).equals("heat")) {
+    bool changed = !enableHotWater;
     enableHotWater=true;
+    if (changed) Info("Domestic hot water enabled");
   } else {
     Error("Unknown payload for dhw setpoint mode command");
     // sendback current mode to requester, so trick program into making it think it has to communicate
@@ -1922,16 +1993,21 @@ bool HandleSwitch(bool *Switch, bool *mqtt_switch, const char* mode)
 }
 
 bool handleClimateSetpoint(float setpoint) {
+    bool changed = fabs(climate_SetPoint - setpoint) > 0.001;
     climate_SetPoint=setpoint;
     InitPID();
     DelayedSaveConfig();
+    if (changed) Info("Climate setpoint changed to " + String(setpoint, 1) + " C");
   return true;
 }
 
 bool SetBoilerVar(float& BoilerVar, const char* Payload) {
-    BoilerVar = String(Payload).toFloat();
-    DelayedSaveConfig();
-    return true;
+  float newValue = String(Payload).toFloat();
+  bool changed = fabs(BoilerVar - newValue) > 0.001;
+  BoilerVar = newValue;
+  DelayedSaveConfig();
+  if (changed) Info("Boiler setting updated to " + String(newValue, 2));
+  return true;
 }
 
 String extractRelevantStringFromPayload(const char* payload) {
@@ -1985,7 +2061,7 @@ int getIdxFromPayload(const char* payload) {
 // Handler for Domoticz device readings
 void handleDomoticzOutputTopic(const String& value, const char* payloadstr) {
   int idx = getIdxFromPayload(payloadstr);
-  Info("Received domoticz device reading: "+String(idx)+","+String(payloadstr));
+  Debug("Received domoticz device reading: "+String(idx)+","+String(payloadstr));
   if (mqtttemptopic.equals(String(idx))) {
     SetMQTTTemperature(value.toFloat());
   }
@@ -2019,7 +2095,7 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   String value = extractRelevantStringFromPayload(payloadstr);
 
   if (!topicstr.equals(domoticzoutputtopic)) { // prevent flooding debug log with updates from domoticzdevices
-    Info("Received message on topic ["+topicstr+"], payload: ["+payloadstr+"]");
+    Debug("Received message on topic ["+topicstr+"], payload: ["+payloadstr+"]");
   }
 
   // Assume unsuccesful command 
@@ -2044,12 +2120,14 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   // Handle Enable Hotwater switch command
   } else if (topicstr.equals(CommandTopic(EnableHotWater_Name))) {
     CommandSucceeded=HandleSwitch(&enableHotWater, &mqtt_enable_HotWater, value.c_str());
+    if (CommandSucceeded) Info("Domestic hot water " + String(enableHotWater ? "enabled" : "disabled"));
 
   // Weather Dependent Mode command
   } else if (topicstr.equals(CommandTopic(Weather_Dependent_Mode_Name))) {
     CommandSucceeded=HandleSwitch(&Weather_Dependent_Mode, &mqtt_Weather_Dependent_Mode, value.c_str());
     if (CommandSucceeded) {
       InitPID();
+      Info("Weather-dependent mode " + String(Weather_Dependent_Mode ? "enabled" : "disabled"));
     }
 
   // Holiday Mode command
@@ -2057,35 +2135,37 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
     CommandSucceeded=HandleSwitch(&Holiday_Mode, &mqtt_Holiday_Mode, value.c_str());
     if (CommandSucceeded) {
       InitPID();
+      Info("Holiday mode " + String(Holiday_Mode ? "enabled" : "disabled"));
     }
 
   // Handle debug switch command
   } else if (topicstr.equals(CommandTopic(Debug_Name))) {
-    Info("Received debug command: "+value);
     CommandSucceeded=HandleSwitch(&debug, &mqtt_debug, value.c_str());
-    Info("Debugging switched "+String(value));
+    if (CommandSucceeded) Info("Debug logging " + String(debug ? "enabled" : "disabled"));
 
   // Handle info switch command
   } else if (topicstr.equals(CommandTopic(Info_Name))) {
-    Info("Received info command: "+value);
     CommandSucceeded=HandleSwitch(&infotomqtt, &mqtt_infotomqtt, value.c_str());
-    Info("Info logging switched "+String(value));
+    if (CommandSucceeded) Info("Info logging " + String(infotomqtt ? "enabled" : "disabled"));
 
   // Handle enable log to SPIFFS switch command
   } else if (topicstr.equals(CommandTopic(EnableLogToSPIFFS_Name))) {
-    Info("Received enable log to SPIFFS command: "+value);
     CommandSucceeded=HandleSwitch(&enableLogToSPIFFS, &mqtt_enableLogToSPIFFS, value.c_str());
-    Info("Log to SPIFFS switched "+String(value));
+    if (CommandSucceeded) Info("Log to SPIFFS " + String(enableLogToSPIFFS ? "enabled" : "disabled"));
 
   // Handle bidirectional reference room compensation switch command
   } else if (topicstr.equals(CommandTopic(BidirectionalReferenceRoomCompensation_Name))) {
-    Info("Received bidirectional reference room compensation command: "+value);
     CommandSucceeded=HandleSwitch(&BidirectionalReferenceRoomCompensation, &mqtt_BidirectionalReferenceRoomCompensation, value.c_str());
-    Info("Bidirectional reference room compensation switched "+String(value));
+    if (CommandSucceeded) Info("Bidirectional reference-room compensation " +
+                               String(BidirectionalReferenceRoomCompensation ? "enabled" : "disabled"));
 
   // DHW Setpoint temperature commands
   } else if (topicstr.equals(SetpointCommandTopic(DHW_Setpoint_Name))) {
-    dhw_SetPoint=String(payloadstr).toFloat();
+    float newSetpoint = String(payloadstr).toFloat();
+    if (fabs(dhw_SetPoint - newSetpoint) > 0.001) {
+      dhw_SetPoint = newSetpoint;
+      Info("DHW setpoint changed to " + String(dhw_SetPoint, 1) + " C");
+    }
     DelayedSaveConfig();
     CommandSucceeded=true; // we handled the command
 
@@ -2121,11 +2201,16 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   } else if (topicstr.equals(NumberCommandTopic(KD_Name))) {
     CommandSucceeded = SetBoilerVar(KD, payloadstr);
   } else if (topicstr.equals(String(host)+"/select/"+String(Curvature_Name)+"/set")) {
-    Curvature=getCurvatureIntFromString(payloadstr);
+    int newCurvature = getCurvatureIntFromString(payloadstr);
+    if (newCurvature != Curvature) {
+      Curvature = newCurvature;
+      Info("Weather-control curvature changed to " + String(getCurvatureStringFromInt(Curvature)));
+    }
     DelayedSaveConfig();
     CommandSucceeded=true;
   } else if (topicstr.equals(String(host)+"/text/"+String(MQTT_TempTopic_Name)+"/set")) {
     CommandSucceeded = handleMQTTTopicChange(mqtttemptopic, value);
+    if (CommandSucceeded) Info("Room temperature MQTT topic changed to " + value);
   }
   else if (topicstr.equals(String(host)+"/text/"+String(MQTT_OutsideTempTopic_Name)+"/set")) {
     Info("Setting outsideTempTopic to "+String(payloadstr));
@@ -2172,7 +2257,6 @@ void reconnect()
           PublishAllMQTTSensors();
         }
         Info("Succesfully (re)connected, starting operations");
-        Info("None, all OK");
         if (mqtttemptopic.toInt()>0 or mqttoutsidetemptopic.toInt()>0) { // apparently it is a domoticz idx. So listen to domoticz/out
           SubScribeToDomoticz();
         }  
@@ -3129,6 +3213,40 @@ void loop()
     // handle openthem commands
     handleOpenTherm();
 
+    if ((long)(millis() - t_last_state_summary) >= 5000) {
+      String mode = Holiday_Mode ? "holiday" :
+                    (Weather_Dependent_Mode ? "weather-dependent" : climate_Mode);
+      String roomTemperature = mqtttemptopic.length() == 0 ?
+                               String(currentTemperature, 1) :
+                               String(mqttTemperature, 1);
+      String outsideTemperature = selectOutsideTemperature() ?
+                                  String(outside_Temperature, 1) :
+                                  "n/a";
+
+      Info("STATE | mode=" + mode +
+           " | holiday=" + String(Holiday_Mode ? "on" : "off") +
+           " | weather=" + String(Weather_Dependent_Mode ? "on" : "off") +
+           " | frost=" + String(FrostProtectionActive ? "on" : "off") +
+           " | heating requested=" + String(enableCentralHeating ? "on" : "off") +
+           " | heating=" + String(CentralHeating ? "on" : "off") +
+           " | cooling requested=" + String(enableCooling ? "on" : "off") +
+           " | cooling=" + String(Cooling ? "on" : "off") +
+           " | hot water=" + String(HotWater ? "on" : "off") +
+           " | flame=" + String(Flame ? "on" : "off") +
+           " | climate setpoint=" + String(climate_SetPoint, 1) + " C" +
+           " | boiler setpoint=" + String(boiler_SetPoint, 1) + " C" +
+           " | DHW setpoint=" + String(dhw_SetPoint, 1) + " C" +
+           " | room=" + roomTemperature + " C" +
+           " | outside=" + outsideTemperature + " C" +
+           " | boiler=" + String(boiler_Temperature, 1) + " C" +
+           " | DHW=" + String(dhw_Temperature, 1) + " C" +
+           " | return=" + String(return_Temperature, 1) + " C" +
+           " | modulation=" + String(modulation, 1) + "%" +
+           " | pressure=" + String(pressure, 2) + " bar" +
+           " | fault=" + String(Fault ? "on" : "off"));
+      t_last_state_summary = millis();
+    }
+
     //Handle incoming webrequests
     if (apMode) {
       static int lastWifiStatus = -1;
@@ -3177,15 +3295,15 @@ void loop()
         } else if (!apWifiRetryInProgress && millis() - lastWifiRetryMillis >= WIFI_RETRY_INTERVAL_MS) {
           lastWifiRetryMillis = millis();
           if (wifissid.length() > 0) {
-            Info("Retrying configured WiFi; status " + String(wifiStatus) +
-                 ", hotspot channel " + String(WiFi.channel()) +
-                 ", clients " + String(hotspotClients));
+            Debug("Retrying configured WiFi; status " + String(wifiStatus) +
+                  ", hotspot channel " + String(WiFi.channel()) +
+                  ", clients " + String(hotspotClients));
             apWifiRetryInProgress = true;
             WiFi.begin(wifissid.c_str(), wifipass.c_str());
           } else if (WiFi.SSID().length() > 0) {
-            Info("Retrying stored WiFi; status " + String(wifiStatus) +
-                 ", hotspot channel " + String(WiFi.channel()) +
-                 ", clients " + String(hotspotClients));
+            Debug("Retrying stored WiFi; status " + String(wifiStatus) +
+                  ", hotspot channel " + String(WiFi.channel()) +
+                  ", clients " + String(hotspotClients));
             apWifiRetryInProgress = true;
             WiFi.begin();
           } else {
