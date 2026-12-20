@@ -586,7 +586,8 @@ void handleGetInfo()
   json["mqttLibrary"] = "PubSubClient";
   
   String output;
-  serializeJson(json, output);
+  output.reserve(measureJsonPretty(json) + 1);
+  serializeJsonPretty(json, output);
   server.send(200, "application/json", output);       //Response to the HTTP request
 }
 
