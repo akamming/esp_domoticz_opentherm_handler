@@ -4,72 +4,58 @@
     <meta name="viewport" content="width=device-width">
     <title>Debug Info</title>
     <link rel="stylesheet" href="index.css">
-    <style>
-        .outer_frame {
-            width: auto;
-        }
-        .debug-section {
-            margin-bottom: 20px;
-        }
-        .debug-table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-        .debug-table th, .debug-table td {
-            border: 1px solid #ddd;
-            padding: 8px;
-            text-align: left;
-        }
-        .debug-table th {
-            background-color: #f2f2f2;
-        }
-        .json-display {
-            background-color: #f9f9f9;
-            border: 1px solid #ddd;
-            padding: 10px;
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
-            font-family: monospace;
-            color: black;
-        }
-        .log-display {
-            max-height: 24em;
-            overflow-y: auto;
-            text-align: left;
-        }
-    </style>
 </head>
-<body onload="loadDebugData();">
-    <div class="header">ESP OpenTherm Control - Debug Info</div>
-    <div class="outer_frame">
-        <p>Live log (updates every second; long messages are truncated)</p>
-        <label><input type="checkbox" id="logInfo" disabled onchange="changeLogLevel('info', this.checked)">Info</label>
-        <label><input type="checkbox" id="logDebug" disabled onchange="changeLogLevel('debug', this.checked)">Debug</label>
-        <button type="button" id="logPollButton" onclick="toggleLogPolling()" aria-label="Pause log polling" title="Pause log polling">
+<body class="settings-page debug-page" onload="loadDebugData();">
+    <main class="settings-shell">
+    <header class="settings-header">
+        <div>
+            <div class="settings-eyebrow">ESP OpenTherm Control</div>
+            <h1>Debug information</h1>
+            <p class="settings-subtitle">View live logs and device data.</p>
+        </div>
+        <div class="header-actions"><a class="settings-button" href="settings.html">Back to Settings</a></div>
+    </header>
+    <section class="settings-card">
+        <div class="card-eyebrow">Monitoring</div>
+        <h2>Live log</h2>
+        <p class="card-description">Updates every second; long messages are truncated.</p>
+        <div class="debug-toolbar">
+        <label class="check-row"><input type="checkbox" id="logInfo" disabled onchange="changeLogLevel('info', this.checked)">Info</label>
+        <label class="check-row"><input type="checkbox" id="logDebug" disabled onchange="changeLogLevel('debug', this.checked)">Debug</label>
+        <button class="settings-button log-poll-button" type="button" id="logPollButton" onclick="toggleLogPolling()" aria-label="Pause log polling" title="Pause log polling">
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                <path id="logPollIcon" d="M6 4h3v16H6z M15 4h3v16h-3z" />
+                <path id="logPollIcon" fill="currentColor" d="M6 4h3v16H6z M15 4h3v16h-3z" />
             </svg>
         </button>
-        <button type="button" onclick="clearLog()">Clear log</button>
-        <p id="logStatus" role="status">Loading log...</p>
+        <button class="settings-button" type="button" onclick="clearLog()">Clear log</button>
+        </div>
+        <p id="logStatus" class="debug-status" role="status">Loading log...</p>
         <div id="logDisplay" class="json-display log-display"></div>
-    </div>
-    <div class="outer_frame">
-        <p>Info (updates every 5 seconds)</p>
+    </section>
+    <div class="debug-grid">
+    <section class="settings-card">
+        <div class="card-eyebrow">Device</div>
+        <h2>Info</h2>
+        <p class="card-description">Updates every 5 seconds.</p>
         <div id="infoDisplay" class="json-display">Loading info...</div>
-    </div>
-    <div class="outer_frame">
-        <p>Sensors (updates every 5 seconds)</p>
+    </section>
+    <section class="settings-card">
+        <div class="card-eyebrow">Measurements</div>
+        <h2>Sensors</h2>
+        <p class="card-description">Updates every 5 seconds.</p>
         <div id="sensorsDisplay" class="json-display">Loading sensors...</div>
-    </div>
-    <div class="outer_frame">
-        <p>Config (loaded once)</p>
+    </section>
+    <section class="settings-card">
+        <div class="card-eyebrow">Settings</div>
+        <h2>Config</h2>
+        <p class="card-description">Loaded once.</p>
         <div id="configDisplay" class="json-display">Loading config...</div>
+    </section>
     </div>
-    <br />
-    <div style="text-align:center; margin-bottom:20px;">
+    <div class="settings-links">
         <a href="settings.html">Back to Settings</a>
     </div>
+    </main>
     <script>
         let configLoaded = false;
         let logUpdatePending = false;

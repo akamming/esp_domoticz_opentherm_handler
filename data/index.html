@@ -5,35 +5,53 @@
     <title>Thermostaat</title>
     <link rel="stylesheet" href="index.css">
 </head>
-<body onload="loadThermostat();">
-    <div class="header">ESP OpenTherm Control - Thermostaat</div>
-    <div class="outer_frame">
-        <p>Thermostaat</p><br />
+<body class="settings-page" onload="loadThermostat();">
+    <main class="settings-shell">
+    <header class="settings-header">
+        <div>
+            <div class="settings-eyebrow">ESP OpenTherm Control</div>
+            <h1>Thermostat</h1>
+            <p class="settings-subtitle">Monitor and adjust your home temperature.</p>
+        </div>
+        <div class="header-actions">
+            <a class="settings-button" href="settings.html">Settings</a>
+        </div>
+    </header>
+    <section class="settings-card thermostat-card">
+        <div class="card-eyebrow">Climate control</div>
+        <h2>Thermostat</h2>
+        <p class="card-description">Set your preferred temperature and mode.</p>
         <div class="thermo-flex">
             <div class="thermo-canvas-wrap">
                 <canvas id="setpointRing" width="220" height="220" class="thermo-canvas"></canvas>
                 <span id="label0" class="thermo-label0">0°C</span>
                 <span id="label30" class="thermo-label30">30°C</span>
             </div>
-            <input type="range" id="climateSetpoint" min="0" max="30" step="0.5" class="thermo-setpoint" onchange="onThermostatChanged();drawSetpointRing();">
+            <input type="range" id="climateSetpoint" min="0" max="30" step="0.5" class="thermo-setpoint" aria-label="Temperature setpoint (°C)" onchange="onThermostatChanged();drawSetpointRing();">
             <div class="thermo-info">
-                <span>Actual: <span id="mqtttemperatureLabel">--</span> °C</span> |
-                <span>Outside: <span id="otoutsidetemperatureLabel">--</span> °C</span>
-                <span id="errorMessage" style="color: red; font-weight: bold; margin-left: 10px;"></span>
+                <div class="temperature-reading"><span>Actual temperature</span><strong><span id="mqtttemperatureLabel">--</span> °C</strong></div>
+                <div class="temperature-reading"><span>Outside temperature</span><strong><span id="otoutsidetemperatureLabel">--</span> °C</strong></div>
             </div>
+            <p id="errorMessage" class="thermo-error" role="status"></p>
         </div>
-        <label>Mode <select name="climateMode" id="climateMode" onchange="onThermostatChanged()">
+        <div class="field-grid">
+        <label class="field field-wide">Mode <select name="climateMode" id="climateMode" onchange="onThermostatChanged()">
                 <option value="off">Off</option>
                 <option value="heat">Heating</option>
                 <option value="cool">Cooling</option>
                 <option value="auto">Auto</option>
-            </select></label><br />
-        <label><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">weatherDependentMode</label><br />
-        <label><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">HolidayMode</label><br /><br />
-        <label><input type="checkbox" name="FrostProtectionActive" id="FrostProtectionActive" disabled>FrostProtectionActive</label><br />
-        <br />
+            </select></label>
+        </div>
+        <div class="check-list">
+            <label class="check-row"><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">Weather dependent mode</label>
+            <label class="check-row"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
+            <label class="check-row"><input type="checkbox" name="FrostProtectionActive" id="FrostProtectionActive" disabled>Frost protection active</label>
+        </div>
+    </section>
+    <div class="settings-links">
         <a href="settings.html">Settings</a>
     </div>
+    </main>
     <script>
         let draggingSetpoint = false;
         function getRingValueFromEvent(e) {
