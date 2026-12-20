@@ -958,7 +958,7 @@ void handleDir() {
     size_t fileSize = dir.fileSize();
     html += "<li><a href=\"" + fileName + "\">" + fileName + "</a> (" + String(fileSize) + " bytes) <a href=\"/delete?file=" + fileName + "\">(delete)</a></li>";
   }
-  html += "</ul><p><a href=\"/upload\">upload files</a> <a href=\"http://" + host + "/\">back to GUI</a></p></body></html>";
+  html += "</ul><p><a href=\"/upload\">upload files</a> <a href=\"/settings.html\">back to settings</a></p></body></html>";
   server.send(200, "text/html", html);
 }
 

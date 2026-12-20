@@ -148,7 +148,7 @@ const char HTTP_UPLOAD_FORM[] PROGMEM =
     "<input type=\"file\" name=\"name\">"
     "<input class=\"button\" type=\"submit\" value=\"Upload\">"
     "</form><br/>"
-    "<a href=\"/\">Back to main page</a>";
+    "<a href=\"/dir\">Back to directory listing</a>";
 
 
 // Function prototypes
