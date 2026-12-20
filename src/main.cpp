@@ -571,6 +571,8 @@ void handleGetInfo()
   json["resetreason"] = ESP.getResetReason();
   json["resetinfo"] = ESP.getResetInfo();
   json["freeheap"] = ESP.getFreeHeap();
+  json["maxfreeblock"] = ESP.getMaxFreeBlockSize();
+  json["heapfragmentation"] = ESP.getHeapFragmentation();
   if (networkReady())
   {
     json["MQTTconnected"] = true;
@@ -2093,11 +2095,18 @@ bool handleMQTTTopicChange(String& topicVar, const String& newValue) {
 void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   // get vars from callback
   String topicstr=String(topic);
-  char payloadstr[1024];
-  size_t copyLen = length < sizeof(payloadstr) - 1 ? length : sizeof(payloadstr) - 1;
+  const size_t maxPayload = 1023;
+  size_t copyLen = length < maxPayload ? length : maxPayload;
+  // Keep the payload copy on the heap to spare the small ESP8266 stack
+  std::unique_ptr<char[]> payloadBuffer(new (std::nothrow) char[copyLen + 1]);
+  if (!payloadBuffer) {
+    Error("MQTT payload dropped: out of memory");
+    return;
+  }
+  char* payloadstr = payloadBuffer.get();
   memcpy(payloadstr, payload, copyLen);
   payloadstr[copyLen] = '\0';
-  if (length >= sizeof(payloadstr)) {
+  if (length > maxPayload) {
     Error("MQTT payload truncated: received " + String(length) + " bytes");
   }
 
@@ -3232,7 +3241,7 @@ void loop()
                outsideValid ? "%.1f" : "n/a",
                outsideValid ? outside_Temperature : 0.0f);
 
-      char state[512];
+      char state[640];
       snprintf(state, sizeof(state),
                "STATE | mode=%s | holiday=%s | weather=%s | frost=%s"
                " | heating requested=%s | heating=%s"
@@ -3241,7 +3250,8 @@ void loop()
                " | climate setpoint=%.1f C | boiler setpoint=%.1f C | DHW setpoint=%.1f C"
                " | room=%.1f C | outside=%s"
                " | boiler=%.1f C | DHW=%.1f C | return=%.1f C"
-               " | modulation=%.1f%% | pressure=%.2f bar | fault=%s",
+               " | modulation=%.1f%% | pressure=%.2f bar | fault=%s"
+               " | heap=%u | max block=%u | frag=%u%%",
                mode,
                Holiday_Mode ? "on" : "off",
                Weather_Dependent_Mode ? "on" : "off",
@@ -3262,7 +3272,10 @@ void loop()
                return_Temperature,
                modulation,
                pressure,
-               Fault ? "on" : "off");
+               Fault ? "on" : "off",
+               (unsigned)ESP.getFreeHeap(),
+               (unsigned)ESP.getMaxFreeBlockSize(),
+               (unsigned)ESP.getHeapFragmentation());
       Info(state);
       t_last_state_summary = millis();
     }
