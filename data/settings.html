@@ -7,14 +7,13 @@
 </head>
 <body onload="loadSettings();">
     <div class="header">ESP OpenTherm Control - Instellingen & volledige bediening</div>
+    <div class="settings-grid">
     <div class="outer_frame">
         <p>General Status</p><br />
         <label><input type="checkbox" name="mqttconnected" id="mqttconnected" disabled>MQTT Connected</label>, state <input type="number" class="pin_input" id="mqttstate" size="10" disabled><br /><br />
         Controlled by <input type="text" class="port_input" id="controlledby" size="10" disabled><br />   
         <br />
-        Uptime<br /><input type="text" class="uptime_input" id="uptime" size="10" disabled><br />
-    </div>
-    <div class="outer_frame">
+        Uptime<br /><input type="text" class="uptime_input" id="uptime" size="10" disabled><br /><br />
         <p>Thermostat</p><br />
         Setpoint <input type="number" class="temp_input" id="climateSetpoint" size="10" step="0.5" onchange="onThermostatChanged()"> Actual <input type="number" class="temp_input" id="mqtttemperature" size="10" disabled><br />
         Outside Temperature Actual <input type="number" class="temp_input" id="otoutsidetemperature" size="10" disabled><br /><br />
@@ -95,14 +94,15 @@
         <div class="buttondiv">
             <button class="colorbutton" onclick="reset()">Restart without saving</button>
             <button class="colorbutton" onclick="resetWifiCredentials()">Reset WiFi Credentials</button>
-            <button class="colorbutton" onclick="factoryReset()">Restore Default Settings</button><br /><br />
-            <a href="upload">Click here to upload files</a><br />
-            <a href="dir">Directory listing</a>
+            <button class="colorbutton" onclick="factoryReset()">Restore Default Settings</button>
         </div>
     </div>
-    <br />
-    <div style="text-align:center; margin-bottom:20px;">
-        <a href="debug.html">Debug Info</a> | <a href="index.html">Back to Thermostat</a>
+    </div>
+    <div class="settings-links">
+        <a href="upload">Click here to upload files</a>
+        <a href="dir">Directory listing</a>
+        <a href="debug.html">Debug Info</a>
+        <a href="index.html">Back to Thermostat</a>
     </div>
     <div class="wifi-dialog" id="wifiDialog" hidden>
         <div class="wifi-dialog-content" role="dialog" aria-modal="true" aria-labelledby="wifiDialogTitle" tabindex="-1">
