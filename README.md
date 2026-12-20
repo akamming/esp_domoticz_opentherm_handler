@@ -32,6 +32,12 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - Time is updated periodically and used for timestamped debug/info messages.
 - NTP updates are performed only when WiFi is connected to avoid blocking.
 
+### Debug logging
+- The debug page shows the most recent 32 log messages, refreshed every second. Long messages are truncated, and the in-memory history is cleared on restart.
+- The Info and Debug switches control logging globally, including serial, MQTT and filesystem output. Errors are always logged.
+- Changes from the debug page or MQTT are saved after a short delay and persist across restarts. The debug page reports save errors; saving is retried automatically.
+- Debug logging can generate many messages and make the device unstable. Filesystem logging is controlled separately.
+
 ### OTA (Over-the-Air) Updates
 - Firmware can be updated wirelessly via OTA without needing physical USB connection.
 - Configure the device IP and OTA password in `platformio.ini`. The password must match `OTA_PASSWORD` in the firmware.
@@ -227,9 +233,9 @@ For connecting to wifi:
 - Publish only valid numeric temperature values: invalid payloads such as `unavailable` can be interpreted as 0 °C.
 - MQTT authentication: Enable if your broker requires username/password
 - MQTT persistence: Retain messages for HA/Domoticz
-- Debug to MQTT: Send debug logs to MQTT
+- Debug logging: Enable debug logs for all outputs, including MQTT
   - **Warning:** Enabling debug logging can make the application unstable due to the large number of log messages. It is only intended for debugging purposes and should not be used in normal operation.
-- Info to MQTT: Send info logs to MQTT
+- Info to MQTT: Enable info logs for all outputs, including MQTT
 - Enable Log to SPIFFS: Enable/disable logging to the device's filesystem
   - **Warning:** Enabling SPIFFS logging can make the device less stable due to frequent file system writes. It is only intended for debugging purposes and should not be used in normal operation.
 
@@ -312,8 +318,8 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
 - `mqttretained` (boolean): Enable/disable retained MQTT messages
 - `mqtttemptopic` (string): MQTT topic for room temperature sensor (leave empty to use internal DS18B20)
 - `mqttoutsidetemptopic` (string): MQTT topic for outside temperature sensor (leave empty to use boiler-reported temperature)
-- `debugtomqtt` (boolean): Send debug messages to MQTT (warning: can cause instability)
-- `infotomqtt` (boolean): Send info messages to MQTT
+- `debugtomqtt` (boolean): Enable debug messages for all outputs (warning: can cause instability)
+- `infotomqtt` (boolean): Enable info messages for all outputs
 - `enableLogToSPIFFS` (boolean): Enable/disable logging to SPIFFS filesystem (warning: can cause instability, for debugging only)
 - `inpin` (integer): OpenTherm input pin (default: 4, not configurable in current firmware)
 - `outpin` (integer): OpenTherm output pin (default: 5, not configurable in current firmware)

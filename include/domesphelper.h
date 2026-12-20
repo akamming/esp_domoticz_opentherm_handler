@@ -173,7 +173,7 @@ void handleNotFound();
 String getCurvatureStringFromInt(int i);
 int getCurvatureIntFromString(String value);
 void readConfig();
-void SaveConfig();
+bool SaveConfig();
 bool getOutsideTemperature(float& temperature);
 float getDHWFlowrate();
 void CommunicateNumberSensor(const char* numberName, float Value, float *mqttValue, float tolerance);

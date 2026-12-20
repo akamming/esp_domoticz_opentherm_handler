@@ -32,10 +32,22 @@
             font-family: monospace;
             color: black;
         }
+        .log-display {
+            max-height: 24em;
+            overflow-y: auto;
+            text-align: left;
+        }
     </style>
 </head>
 <body onload="loadDebugData();">
     <div class="header">ESP OpenTherm Control - Debug Info</div>
+    <div class="outer_frame">
+        <p>Recent log (last 32 messages; long messages are truncated)</p>
+        <label><input type="checkbox" id="logInfo" disabled onchange="changeLogLevel('info', this.checked)">Info</label>
+        <label><input type="checkbox" id="logDebug" disabled onchange="changeLogLevel('debug', this.checked)">Debug</label>
+        <p id="logStatus" role="status">Loading log...</p>
+        <div id="logDisplay" class="json-display log-display"></div>
+    </div>
     <div class="outer_frame">
         <p>Info (updates every 5 seconds)</p>
         <div id="infoDisplay" class="json-display">Loading info...</div>
@@ -54,6 +66,77 @@
     </div>
     <script>
         let configLoaded = false;
+        let logUpdatePending = false;
+        let logRevision = 0;
+        let logUpdateError = "";
+
+        async function fetchWithTimeout(url, options) {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 10000);
+            try {
+                return await fetch(url, { ...options, signal: controller.signal });
+            } finally {
+                clearTimeout(timeout);
+            }
+        }
+
+        async function refreshLogs() {
+            const revision = logRevision;
+            try {
+                const response = await fetchWithTimeout("/logs", { cache: "no-store" });
+                if (!response.ok) throw new Error("HTTP " + response.status);
+                const info = response.headers.get("X-Log-Info");
+                const debug = response.headers.get("X-Log-Debug");
+                const save = response.headers.get("X-Config-Save");
+                if (!["true", "false"].includes(info) || !["true", "false"].includes(debug) ||
+                    !["saved", "pending", "error"].includes(save)) {
+                    throw new Error("Unsupported logging response");
+                }
+                const text = await response.text();
+                if (revision !== logRevision || logUpdatePending) return;
+                const display = document.getElementById("logDisplay");
+                const atBottom = display.scrollHeight - display.scrollTop - display.clientHeight < 10;
+                const previousScroll = display.scrollTop;
+                display.textContent = text || "No log messages yet.";
+                display.scrollTop = atBottom ? display.scrollHeight : previousScroll;
+                document.getElementById("logInfo").checked = info === "true";
+                document.getElementById("logDebug").checked = debug === "true";
+                document.getElementById("logInfo").disabled = false;
+                document.getElementById("logDebug").disabled = false;
+                document.getElementById("logStatus").textContent = logUpdateError ||
+                    (save === "error" ? "Could not save settings; retrying." :
+                     save === "pending" ? "Saving settings..." : "Settings saved.");
+            } catch (error) {
+                if (revision === logRevision && !logUpdatePending) {
+                    document.getElementById("logStatus").textContent = "Could not load log: " + error.message;
+                }
+            } finally {
+                setTimeout(refreshLogs, 1000);
+            }
+        }
+
+        async function changeLogLevel(level, enabled) {
+            logRevision++;
+            logUpdatePending = true;
+            logUpdateError = "";
+            document.getElementById("logInfo").disabled = true;
+            document.getElementById("logDebug").disabled = true;
+            document.getElementById("logStatus").textContent = "Updating log level...";
+            try {
+                const response = await fetchWithTimeout("/loglevel", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ level: level, enabled: enabled })
+                });
+                if (!response.ok) throw new Error("HTTP " + response.status);
+            } catch (error) {
+                logUpdateError = "Could not update log level: " + error.message;
+                document.getElementById("logStatus").textContent = logUpdateError;
+            } finally {
+                logRevision++;
+                logUpdatePending = false;
+            }
+        }
 
         function loadConfig() {
             if (configLoaded) return;
@@ -99,6 +182,7 @@
             loadSensors();
             setTimeout(loadDebugData, 5000);
         }
+        refreshLogs();
     </script>
 </body>
 </html>

@@ -25,10 +25,10 @@ Hardware Connections (OpenTherm Adapter (http://ihormelnyk.com/pages/OpenTherm) 
 #include <ArduinoJson.h>          // make JSON payloads
 #include <PubSubClient.h>
 #include "domesphelper.h"               // Set Configuration and default constants
+#include "log_buffer.h"
 #include <LittleFS.h>             // Filesystem
 #include <NTPClient.h>            // for NTP Client
 #include <WiFiUdp.h>              // is needed by NTP client
-#include <vector>                 // for log buffer
 
 #define NUMBEROFMEASUREMENTS 10 // number of measurements over which to average for outside temp
 #define ENABLE_WIFI_RSSI_RECONNECT 0
@@ -221,11 +221,30 @@ unsigned long t_last_mqtt_try_connect = millis()-MQTTConnectTimeoutInMillis; // 
 unsigned long coolingOffConditionStart = 0; // Timestamp when cooling off condition was first met
 unsigned long t_last_state_summary = 0;
 bool ClimateConfigSaved=true;
+bool configSaveFailed = false;
 float insideTempAt[60];
 float outsidetemp[NUMBEROFMEASUREMENTS];
 int outsidetempcursor;
 bool debug=false;
 bool infotomqtt = DEFAULT_INFOTOMQTT;
+enum class LogLevel { Info, Debug };
+LogBuffer<32, 192> recentLogs;
+
+bool& logLevelEnabled(LogLevel level) {
+  return level == LogLevel::Info ? infotomqtt : debug;
+}
+
+const char* logLevelName(LogLevel level) {
+  return level == LogLevel::Info ? "Info" : "Debug";
+}
+
+void setLogLevel(LogLevel level, bool enabled) {
+  bool& current = logLevelEnabled(level);
+  if (current != enabled) {
+    current = enabled;
+    DelayedSaveConfig();
+  }
+}
 bool mqttConnectionLostLogged = false;
 bool wifiConnectionLostLogged = false;
 bool insideTemperatureReceived = false;
@@ -327,8 +346,10 @@ void logToSPIFFS(String message) {
   }
 }
 
-void Log(String level, String text) {
+void Log(const char* level, String text, bool enabled = true) {
+  if (!enabled) return;
   text = timeClient.getFormattedTime() + " " + level + ": " + text;
+  recentLogs.append(text.c_str());
   if (enableLogToSPIFFS) logToSPIFFS(text);
   if (networkReady()) {
     UpdateMQTTTextSensor(Log_Name, text.c_str(), true);
@@ -337,9 +358,7 @@ void Log(String level, String text) {
 }
 
 void Debug(String text) {
-  if (debug) {
-    Log("DEBUG", text);
-  }
+  Log("DEBUG", text, logLevelEnabled(LogLevel::Debug));
 }
 
 void Error(String text) {
@@ -347,9 +366,47 @@ void Error(String text) {
 }
 
 void Info(String text) {
-  if (infotomqtt) {
-    Log("INFO", text);
+  Log("INFO", text, logLevelEnabled(LogLevel::Info));
+}
+
+void handleLogs() {
+  String output;
+  if (!output.reserve(recentLogs.size() * 192 + 1)) {
+    server.send(503, "text/plain", "Not enough memory to read logs");
+    return;
   }
+  for (size_t i = 0; i < recentLogs.size(); ++i) {
+    output += recentLogs.at(i);
+    output += '\n';
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.sendHeader("X-Log-Info", logLevelEnabled(LogLevel::Info) ? "true" : "false");
+  server.sendHeader("X-Log-Debug", logLevelEnabled(LogLevel::Debug) ? "true" : "false");
+  server.sendHeader("X-Config-Save", configSaveFailed ? "error" : (ClimateConfigSaved ? "saved" : "pending"));
+  server.send(200, "text/plain; charset=UTF-8", output);
+}
+
+void handleSetLogLevel() {
+  JsonDocument json;
+  DeserializationError error = deserializeJson(json, server.arg("plain"));
+  if (error || !json["level"].is<const char*>() || !json["enabled"].is<bool>()) {
+    server.send(400, "text/plain", "Expected a log level and a boolean enabled value");
+    return;
+  }
+  String levelName = json["level"].as<String>();
+  LogLevel level;
+  if (levelName == "info") {
+    level = LogLevel::Info;
+  } else if (levelName == "debug") {
+    level = LogLevel::Debug;
+  } else {
+    server.send(400, "text/plain", "Unknown log level");
+    return;
+  }
+  bool enabled = json["enabled"].as<bool>();
+  setLogLevel(level, enabled);
+  Info(String(logLevelName(level)) + " logging " + (enabled ? "enabled" : "disabled"));
+  server.send(200, "text/plain", "Log level updated");
 }
 
 void feedWatchdog() {
@@ -470,9 +527,16 @@ void SendHTTP(String command, String result) {
 
 void handleResetWifiCredentials() {
   Info("Resetting Wifi Credentials");
+  String previousSsid = wifissid;
+  String previousPassword = wifipass;
   wifissid = "";
   wifipass = "";
-  SaveConfig();
+  if (!SaveConfig()) {
+    wifissid = previousSsid;
+    wifipass = previousPassword;
+    server.send(500, "text/plain", "Failed to save configuration");
+    return;
+  }
   WiFi.persistent(true);
   WiFi.disconnect(true);
   WiFi.persistent(false);
@@ -825,9 +889,9 @@ void handleSaveConfig() {
       mqttoutsidetemptopic=json["mqttoutsidetemptopic"].as<String>();
     }
     
-    debug=json["debugtomqtt"] | true;
+    debug=json["debugtomqtt"] | debug;
 
-    infotomqtt=json["infotomqtt"] | true;
+    infotomqtt=json["infotomqtt"] | infotomqtt;
 
     // PID Settings
     KP = json["KP"] | KP;
@@ -857,7 +921,10 @@ void handleSaveConfig() {
     Holiday_Mode = json["holidayMode"] | Holiday_Mode;
 
     // Save and restart
-    SaveConfig();
+    if (!SaveConfig()) {
+      server.send(500, "text/plain", "Failed to save configuration");
+      return;
+    }
     server.send(200, "text/plain", "New Config Saved");
     delay(500); // wait for server send to finish
     ESP.restart(); // restart
@@ -913,6 +980,7 @@ bool serveFile(const char url[])
   } else {
     snprintf(path, sizeof(path), "%s", url);
   }
+  if (strstr(path, ".config.tmp") != nullptr) return false;
   if (LittleFS.exists(path))
   {
     File file = LittleFS.open(path, "r");
@@ -1135,7 +1203,7 @@ void readConfig()
   Info("No configuration file found; using defaults");
 }
 
-void SaveConfig()
+bool SaveConfig()
 {
   JsonDocument json;
   Debug("SaveConfig()");
@@ -1177,20 +1245,29 @@ void SaveConfig()
   json["KI"] = KI;
   json["KD"] = KD;
 
-  // save the new file
-  File configFile = LittleFS.open(CONFIGFILE, "w");
+  File configFile = LittleFS.open("/.config.tmp", "w");
   if (!configFile) {
-    Debug("unable to open "+String(CONFIGFILE));
-  } else {
-    // Save the file
-    serializeJson(json, configFile);
-    configFile.close();
-    Debug("Configfile saved");
-    Info("Configuration saved");
-  }  
+    configSaveFailed = true;
+    DelayedSaveConfig();
+    Error("Unable to open temporary configuration file");
+    return false;
+  }
+  size_t expected = measureJson(json);
+  size_t written = serializeJson(json, configFile);
+  configFile.close();
+  if (written != expected || !LittleFS.rename("/.config.tmp", CONFIGFILE)) {
+    LittleFS.remove("/.config.tmp");
+    configSaveFailed = true;
+    DelayedSaveConfig();
+    Error("Failed to save configuration");
+    return false;
+  }
 
-  ClimateConfigSaved=true;
-  
+  configSaveFailed = false;
+  ClimateConfigSaved = true;
+  Debug("Configfile saved");
+  Info("Configuration saved");
+  return true;
 }
 
 // not defined  in opentherm lib, so declaring local
@@ -2004,6 +2081,15 @@ bool HandleSwitch(bool *Switch, bool *mqtt_switch, const char* mode)
   return succeeded;
 }
 
+bool handleMQTTLogLevel(LogLevel level, bool& mqttState, const char* mode) {
+  bool succeeded = HandleSwitch(&logLevelEnabled(level), &mqttState, mode);
+  if (succeeded) {
+    Info(String(logLevelName(level)) + " logging " +
+         (logLevelEnabled(level) ? "enabled" : "disabled"));
+  }
+  return succeeded;
+}
+
 bool handleClimateSetpoint(float setpoint) {
     bool changed = fabs(climate_SetPoint - setpoint) > 0.001;
     climate_SetPoint=setpoint;
@@ -2159,13 +2245,11 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
 
   // Handle debug switch command
   } else if (topicstr.equals(CommandTopic(Debug_Name))) {
-    CommandSucceeded=HandleSwitch(&debug, &mqtt_debug, value.c_str());
-    if (CommandSucceeded) Info("Debug logging " + String(debug ? "enabled" : "disabled"));
+    CommandSucceeded=handleMQTTLogLevel(LogLevel::Debug, mqtt_debug, value.c_str());
 
   // Handle info switch command
   } else if (topicstr.equals(CommandTopic(Info_Name))) {
-    CommandSucceeded=HandleSwitch(&infotomqtt, &mqtt_infotomqtt, value.c_str());
-    if (CommandSucceeded) Info("Info logging " + String(infotomqtt ? "enabled" : "disabled"));
+    CommandSucceeded=handleMQTTLogLevel(LogLevel::Info, mqtt_infotomqtt, value.c_str());
 
   // Handle enable log to SPIFFS switch command
   } else if (topicstr.equals(CommandTopic(EnableLogToSPIFFS_Name))) {
@@ -3018,6 +3102,8 @@ void setup()
   server.on("/ResetWifiCredentials", handleResetWifiCredentials);
   server.on("/GetSensors",handleGetSensors);
   server.on("/info", handleGetInfo);
+  server.on("/logs", HTTP_GET, handleLogs);
+  server.on("/loglevel", HTTP_POST, handleSetLogLevel);
   server.on("/getconfig", handleGetConfig);
   server.on("/wifiscan", HTTP_POST, handleStartWifiScan);
   server.on("/wifiscan", HTTP_GET, handleWifiScanResults);

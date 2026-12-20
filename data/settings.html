@@ -64,7 +64,7 @@
         <label><input type="checkbox" name="mqttretained" id="mqttretained" disabled>Retained Messages</label><br /><br/>
         Inside Temperature Topic<br/> <input type="text" class="temptopic_input" id="mqttinsidetemptopic" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled><br /><br/>
         Outside Temperature Topic<br/> <input type="text" class="temptopic_input" id="mqttoutsidetemptopic" size="32" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled><br /><br/>
-        <label><input type="checkbox" name="debugtomqtt" id="debugtomqtt" disabled>Debug messages to MQTT</label><br />
+        <label><input type="checkbox" name="debugtomqtt" id="debugtomqtt">Debug logging (all outputs)</label><br />
         <br /><button class="colorbutton" onclick="saveSettings()">Save and Restart</button>
     </div>
     <div class="outer_frame">
@@ -261,7 +261,6 @@
                 document.getElementById("mqttretained").disabled = false;
                 document.getElementById("mqttinsidetemptopic").disabled = false;
                 document.getElementById("mqttoutsidetemptopic").disabled = false;
-                document.getElementById("debugtomqtt").disabled = false;
 
                 NewValue = true;
                 if (document.getElementById('usemqttauthentication').checked) {
@@ -278,7 +277,6 @@
                 document.getElementById("mqttpass").disabled = true;
                 document.getElementById("mqttinsidetemptopic").disabled = true;
                 document.getElementById("mqttoutsidetemptopic").disabled = true;
-                document.getElementById("debugtomqtt").disabled = true;
             }
         }
 
@@ -483,13 +481,13 @@
         function resetWifiCredentials() {
             var xhttp = new XMLHttpRequest();
             xhttp.open("GET", "http://" + location.hostname + "/ResetWifiCredentials", true);
-            if (xhttp.readyState === 4 && xhttp.status === 200) {
-                alert("Wifi credential reset send. Device is rebooting. Connect to the device using your wifi client and enter 192.168.4.1 in your webbrowser to access the device");
-            } else {
-                if (xhttp.readyState === 4) {
+            xhttp.onreadystatechange = function () {
+                if (xhttp.readyState === 4 && xhttp.status === 200) {
+                    alert("Wifi credential reset send. Device is rebooting. Connect to the device using your wifi client and enter 192.168.4.1 in your webbrowser to access the device");
+                } else if (xhttp.readyState === 4) {
                     alert("some error resetting wifi credentials (" + xhttp.status + ")");
                 }
-            }
+            };
             xhttp.send();
         }
 
