@@ -72,7 +72,7 @@ bool mqttPublishJson(const String& topic, JsonDocument& json, bool retained) {
   std::unique_ptr<char[]> payload(new char[payloadSize]);
   size_t bytesWritten = serializeJson(json, payload.get(), payloadSize);
   if (bytesWritten == 0 || bytesWritten >= payloadSize) {
-    Serial.println("Failed to serialize MQTT JSON payload");
+    Error("Failed to serialize MQTT JSON payload");
     return false;
   }
   return mqttPublish(topic.c_str(), payload.get(), retained);
@@ -518,7 +518,7 @@ void handleCommand() {
 
   // Set DHWTemp
   if (server.arg("DHWTemperature")!="") {
-    Serial.println("Setting dhw temp to "+server.arg("DHWTemperature"));
+    Info("Setting dhw temp to "+server.arg("DHWTemperature"));
     dhw_SetPoint=server.arg("DHWTemperature").toFloat();
     Statustext="OK";
   }
@@ -533,13 +533,13 @@ void handleCommand() {
   // Set Climate Mode
   if (server.arg("climateMode")!="") {
     Statustext="OK";
-    Serial.println("Setting climate mode to "+server.arg("climateMode"));
+    Info("Setting climate mode to "+server.arg("climateMode"));
     HandleClimateMode(server.arg("climateMode").c_str());
   }
 
   // Set climate Setpoint Temp
   if (server.arg("climateSetpoint")!="") {
-    Serial.println("Setting Climate Setpoint to "+server.arg("climateSetpoint"));
+    Info("Setting Climate Setpoint to "+server.arg("climateSetpoint"));
     handleClimateSetpoint(server.arg("climateSetpoint").toFloat());
     Statustext="OK";
   }
@@ -589,7 +589,7 @@ void handleGetInfo()
 
 void sendUploadForm()
 {
-  Serial.println("sendUploadForm");
+  Debug("sendUploadForm");
 
   server.send(200, "text/html; charset=UTF-8", (String("Use this form to upload files<BR /><BR />")+String(HTTP_UPLOAD_FORM)).c_str());       //Response to the HTTP request
 }
@@ -600,8 +600,7 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
     Debug("Upload file start");
     String filename = upload.filename;
     if(!filename.startsWith("/")) filename = "/"+filename;
-    Serial.print("handleFileUpload Name: "); Serial.println(filename);
-    Debug("HandleFileUpload Name "+filename);
+    Debug("HandleFileUpload Name: " + filename);
     fsUploadFile = LittleFS.open(filename, "w");            // Open the file for writing in LittleFS (create if it doesn't exist)
     if (!fsUploadFile) {
       server.send(500, "text/plain", "500: couldn't create file");
@@ -615,7 +614,7 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
     Debug("Upload file end");
     if(fsUploadFile) {                                    // If the file was successfully created
       fsUploadFile.close();                               // Close the file again
-      Serial.print("handleFileUpload Size: "); Serial.println(upload.totalSize);
+      Debug("HandleFileUpload Size: " + String(upload.totalSize));
       // server.send(200, "text/plain", "File succesfully uploaded");
       server.send(200, "text/html; charset=UTF-8", (String(upload.filename)+
                                       String(" succesfully uploaded (")+ 
@@ -639,7 +638,7 @@ void handleGetConfig()
       DeserializationError error = deserializeJson(json, configFile);
       configFile.close();
       if (error) {
-        Serial.println("Failed to read config file");
+        Error("Failed to read config file");
         server.send(500, "application/json", "{\"error\":\"Failed to read config file\"}");
         return;
       }
@@ -862,7 +861,7 @@ void handleRemoveConfig() {
   Info("handleRemoveConfig");
   
   if (LittleFS.exists(CONFIGFILE)) {
-    Serial.println("Config file exists, removing configfile");
+    Info("Config file exists, removing configfile");
     LittleFS.remove(CONFIGFILE);
     server.send(200, "text/plain", "Config file removed");
     Debug("Configfile removed");
@@ -898,7 +897,7 @@ bool endsWith(const char* what, const char* withwhat)
 
 bool serveFile(const char url[])
 {
-  Serial.printf("serveFile(): %s\n", url);
+  Debug("serveFile(): " + String(url));
 
   char path[128];
 
@@ -911,7 +910,7 @@ bool serveFile(const char url[])
   {
     File file = LittleFS.open(path, "r");
     if (!file) {
-      Serial.printf("Failed to open file: %s\n", path);
+      Error("Failed to open file: " + String(path));
       server.send(500, "text/plain", "Failed to open file");
       return true;
     }
@@ -930,9 +929,9 @@ bool serveFile(const char url[])
     else if (endsWith(path,".json")) contentType = "application/json";
     size_t expected = file.size();
     size_t sent = server.streamFile(file, contentType);
-    Serial.printf("File transfer %s: %lu of %lu bytes%s\n", path,
-                  static_cast<unsigned long>(sent), static_cast<unsigned long>(expected),
-                  sent == expected ? "" : " (incomplete)");
+    Debug("File transfer " + String(path) + ": " + String((unsigned long)sent) +
+          " of " + String((unsigned long)expected) + " bytes" +
+          (sent == expected ? "" : " (incomplete)"));
     file.close();
     return true;
   }
@@ -1571,15 +1570,15 @@ void handleSetBoilerStatus() {
 
     String boilerTemperature = boilerTemperatureValid ? String(boiler_Temperature, 1) + " C" : "n/a";
     String outsideTemperature = selectOutsideTemperature() ? String(outside_Temperature, 1) + " C" : "n/a";
-    Serial.println("OpenTherm | CH: " + String(CentralHeating ? "on" : "off") +
-                   " (request: " + String(enableCentralHeating ? "on" : "off") +
-                   ") | Hot water: " + String(HotWater ? "on" : "off") +
-                   " | Cooling: " + String(Cooling ? "on" : "off") +
-                   " | Flame: " + String(Flame ? "on" : "off") +
-                   " | Fault: " + String(Fault ? "on" : "off") +
-                   " | Boiler: " + boilerTemperature +
-                   " | Setpoint: " + String(boiler_SetPoint, 1) + " C" +
-                   " | Outside: " + outsideTemperature);
+    Debug("OpenTherm | CH: " + String(CentralHeating ? "on" : "off") +
+          " (request: " + String(enableCentralHeating ? "on" : "off") +
+          ") | Hot water: " + String(HotWater ? "on" : "off") +
+          " | Cooling: " + String(Cooling ? "on" : "off") +
+          " | Flame: " + String(Flame ? "on" : "off") +
+          " | Fault: " + String(Fault ? "on" : "off") +
+          " | Boiler: " + boilerTemperature +
+          " | Setpoint: " + String(boiler_SetPoint, 1) + " C" +
+          " | Outside: " + outsideTemperature);
 
     // modulation is reported on the switches, so make sure we have modulation value as well
     modulation = ot.getModulation();
@@ -2161,11 +2160,11 @@ void reconnect()
 {
   if (usemqtt) {
     if (WiFi.status() != WL_CONNECTED) {
-      Serial.print("WiFi not connected, can't connect to MQTT broker");
+      Error("WiFi not connected, can't connect to MQTT broker");
       return;
     }
     if (!mqttConnected()) {
-      Serial.print("Attempting MQTT connection...");
+      Debug("Attempting MQTT connection...");
       bool mqttconnected = mqttConnect(mqttserver.c_str(), mqttport);
       if (mqttconnected) {
         if (!firstPublishDone) {
@@ -2178,8 +2177,7 @@ void reconnect()
           SubScribeToDomoticz();
         }  
       } else {
-        Serial.print("failed, rc=");
-        Serial.print(mqttConnectError());
+        Error("MQTT connection failed, rc=" + String(mqttConnectError()));
       }
     }
   }
@@ -2209,7 +2207,7 @@ void publishMQTTDiscoveryConfig(const char* component_type, const char* uniquena
 
 void PublishMQTTSwitch(const char* uniquename)
 {
-  Info("Publishing switch: " + String(uniquename));
+  Debug("Publishing switch: " + String(uniquename));
   JsonDocument json;
   json["cmd_t"] = CommandTopic(uniquename);
   json["stat_t"] = LightStateTopic(uniquename);
@@ -2232,7 +2230,7 @@ bool UpdateMQTTSwitch(const char* uniquename, bool& currentValue, bool newValue,
 
 void PublishMQTTButton(const char* uniquename)
 {
-  Info("Publishing button: " + String(uniquename));
+  Debug("Publishing button: " + String(uniquename));
   JsonDocument json;
   json["cmd_t"] = host+"/button/"+String(uniquename)+"/set";
   json["payload_press"] = "PRESS";
@@ -2245,7 +2243,7 @@ void PublishMQTTButton(const char* uniquename)
 
 void PublishMQTTBinarySensor(const char* uniquename, const char* deviceclass)
 {
-  Info("Publishing binary sensor: " + String(uniquename));
+  Debug("Publishing binary sensor: " + String(uniquename));
   JsonDocument json;
   json["stat_t"] = BinarySensorStateTopic(uniquename);
   json["payload_on"] = true;
@@ -2272,7 +2270,7 @@ void UpdateMQTTBinarySensor(const char* uniquename, bool& currentValue, bool new
 
 void PublishMQTTNumberSensor(const char* uniquename, const char* unit = "", const char* device_class = "")
 {
-  Info("Publishing number sensor: " + String(uniquename));
+  Debug("Publishing number sensor: " + String(uniquename));
   JsonDocument json;
   json["state_topic"] = SensorStateTopic(uniquename);
   json["json_attributes_topic"] = SensorStateTopic(uniquename);
@@ -2306,7 +2304,7 @@ bool UpdateMQTTNumberSensor(const char* uniquename, float& currentValue, float n
 
 void PublishMQTTPercentageSensor(const char* uniquename)
 {
-  Info("Publishing percentage sensor: " + String(uniquename));
+  Debug("Publishing percentage sensor: " + String(uniquename));
   JsonDocument json;
   json["value_template"] =  "{{ value_json.value }}";
   json["device_class"] = "power_factor";
@@ -2331,7 +2329,7 @@ void UpdateMQTTPercentageSensor(const char* uniquename, float& currentValue, flo
 
 void PublishMQTTFaultCodeSensor(const char* uniquename)
 {
-  Info("Publishing fault code sensor: " + String(uniquename));
+  Debug("Publishing fault code sensor: " + String(uniquename));
   JsonDocument json;
   json["value_template"] =  "{{ value_json.value }}";
   json["unit_of_measurement"] = "";
@@ -2355,7 +2353,7 @@ void UpdateMQTTFaultCodeSensor(const char* uniquename, unsigned char& currentVal
 
 void PublishMQTTSetpoint(const char* uniquename, int mintemp, int maxtemp, bool includeCooling)
 {
-  Info("Publishing setpoint: " + String(uniquename));
+  Debug("Publishing setpoint: " + String(uniquename));
   JsonDocument json;
   json["min_temp"] = mintemp;
   json["max_temp"] = maxtemp;
@@ -2394,7 +2392,7 @@ void UpdateMQTTSetpointTemperature(const char* uniquename, float value, bool for
 
 void PublishMQTTNumber(const char* uniquename, int min, int max, float step, bool isSlider)
 {
-  Info("Publishing number: " + String(uniquename));
+  Debug("Publishing number: " + String(uniquename));
   JsonDocument json;
   json["stat_t"] = host+"/number/"+String(uniquename)+"/state";
   json["cmd_t"] = NumberCommandTopic(uniquename);
@@ -2422,7 +2420,7 @@ bool UpdateMQTTNumber(const char* uniquename, float& currentValue, float newValu
 
 void PublishMQTTText(const char* uniquename)
 {
-  Info("Publishing text: " + String(uniquename));
+  Debug("Publishing text: " + String(uniquename));
   JsonDocument json;
   json["stat_t"] = TextStateTopic(uniquename);
   json["cmd_t"] = host+"/text/"+String(uniquename)+"/set";
@@ -2443,7 +2441,7 @@ void UpdateMQTTText(const char* uniquename, String& currentValue, String newValu
 
 void PublishMQTTTextSensor(const char* uniquename)
 {
-  Info("Publishing text sensor: " + String(uniquename));
+  Debug("Publishing text sensor: " + String(uniquename));
   JsonDocument json;
   json["stat_t"] = SensorStateTopic(uniquename);
   json["value_template"] = "{{ value_json.value }}";
@@ -2464,7 +2462,7 @@ bool UpdateMQTTTextSensor(const char* uniquename, const char* value, bool force)
 
 void PublishMQTTCurvatureSelect(const char* uniquename)
 {
-  Info("Publishing curvature select: " + String(uniquename));
+  Debug("Publishing curvature select: " + String(uniquename));
   JsonDocument json;
   json["stat_t"] = SelectStateTopic(uniquename);
   json["cmd_t"] = host+"/select/"+String(uniquename)+"/set";
@@ -2585,11 +2583,11 @@ String getUptimeString() {
 
 void SubscribeToTempTopics() {
   if (mqtttemptopic.length()>0 && mqtttemptopic.toInt()==0) {
-    Info("Subscribing to temperature topic: " + mqtttemptopic);
+    Debug("Subscribing to temperature topic: " + mqtttemptopic);
     mqttSubscribe(mqtttemptopic.c_str());
   }
   if (mqttoutsidetemptopic.length()>0 && mqttoutsidetemptopic.toInt()==0) {
-    Info("Subscribing to outside temperature topic: " + mqttoutsidetemptopic);
+    Debug("Subscribing to outside temperature topic: " + mqttoutsidetemptopic);
     mqttSubscribe(mqttoutsidetemptopic.c_str());
   }
 }
@@ -2597,6 +2595,9 @@ void SubscribeToTempTopics() {
 bool PublishAllMQTTSensors()
 {
   isPublishingAllSensors = true;
+  if (sensorIndex == 0) {
+    Info("Start publishing MQTT sensors and values");
+  }
   using PublishStep = void (*)();
   static const PublishStep steps[] = {
     []() { SubscribeToTempTopics(); },
@@ -2806,7 +2807,7 @@ bool PublishAllMQTTSensors()
   }
 
   sensorIndex = 0;
-  Info("All MQTT sensors published and values sent");
+  Info("MQTT sensor publishing completed; all values sent");
   isPublishingAllSensors = false;
   firstPublishDone = true;
   return true;
@@ -2816,32 +2817,31 @@ bool PublishAllMQTTSensors()
 void connectWifiOrStartAP()
 {
   wifiModeHandler = WiFi.onWiFiModeChange([](const WiFiEventModeChange& event) {
-    Serial.printf("[%lu ms] WiFi mode changed: %d -> %d (0=off, 1=station, 2=AP, 3=both)\n",
-                  millis(), static_cast<int>(event.oldMode), static_cast<int>(event.newMode));
+    Debug("WiFi mode changed: " + String((int)event.oldMode) + " -> " +
+          String((int)event.newMode) + " (0=off, 1=station, 2=AP, 3=both)");
   });
   wifiConnectedHandler = WiFi.onStationModeConnected([](const WiFiEventStationModeConnected& event) {
-    Serial.printf("[%lu ms] WiFi station connected on channel %u; waiting for IP\n",
-                  millis(), static_cast<unsigned int>(event.channel));
+    Info("WiFi station connected on channel " + String((unsigned int)event.channel) +
+         "; waiting for IP");
   });
   wifiDisconnectedHandler = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected& event) {
-    Serial.printf("[%lu ms] WiFi station disconnected, reason code %d\n",
-                  millis(), static_cast<int>(event.reason));
+    Error("WiFi station disconnected, reason code " + String((int)event.reason));
   });
   wifiGotIPHandler = WiFi.onStationModeGotIP([](const WiFiEventStationModeGotIP& event) {
-    Serial.printf("[%lu ms] WiFi station obtained IP: %s\n", millis(), event.ip.toString().c_str());
+    Info("WiFi station obtained IP: " + event.ip.toString());
   });
   hotspotClientConnectedHandler = WiFi.onSoftAPModeStationConnected([](const WiFiEventSoftAPModeStationConnected&) {
-    Serial.printf("[%lu ms] Hotspot client connected, channel %d\n", millis(), WiFi.channel());
+    Debug("Hotspot client connected, channel " + String(WiFi.channel()));
   });
   hotspotClientDisconnectedHandler = WiFi.onSoftAPModeStationDisconnected([](const WiFiEventSoftAPModeStationDisconnected&) {
-    Serial.printf("[%lu ms] Hotspot client disconnected, channel %d\n", millis(), WiFi.channel());
+    Debug("Hotspot client disconnected, channel " + String(WiFi.channel()));
   });
 
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.hostname(host.c_str());
-  Serial.printf("[%lu ms] Starting WiFi connection using %s credentials\n", millis(),
-                wifissid.length() > 0 ? "configured" : "previously stored");
+  Info("Starting WiFi connection using " +
+       String(wifissid.length() > 0 ? "configured" : "previously stored") + " credentials");
   if (wifissid.length() > 0) {
     WiFi.begin(wifissid.c_str(), wifipass.c_str());
   } else {
@@ -2856,28 +2856,28 @@ void connectWifiOrStartAP()
     return;
   }
 
-  Serial.printf("[%lu ms] WiFi connection timed out (status %d), starting open hotspot\n",
-                millis(), static_cast<int>(WiFi.status()));
+  Error("WiFi connection timed out (status " + String((int)WiFi.status()) +
+        "), starting open hotspot");
   if (!WiFi.mode(WIFI_AP_STA) || !WiFi.softAP("domesphelper")) {
-    Serial.println("Failed to start WiFi hotspot");
+    Error("Failed to start WiFi hotspot");
     return;
   }
   previousWifiAutoReconnect = WiFi.getAutoReconnect();
   if (!WiFi.setAutoReconnect(false)) {
-    Serial.println("Failed to disable automatic WiFi reconnect while hotspot is active");
+    Error("Failed to disable automatic WiFi reconnect while hotspot is active");
   }
   apWifiRetryInProgress = !WiFi.disconnect(false, false);
   if (apWifiRetryInProgress) {
-    Serial.println("Failed to stop the initial WiFi connection attempt");
+    Error("Failed to stop the initial WiFi connection attempt");
   }
   dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
   if (!dnsServer.start(53, "*", WiFi.softAPIP())) {
-    Serial.println("Failed to start captive portal DNS");
+    Error("Failed to start captive portal DNS");
   }
   apMode = true;
   lastWifiRetryMillis = millis();
-  Serial.printf("[%lu ms] Hotspot started, IP %s, channel %d\n", millis(),
-                WiFi.softAPIP().toString().c_str(), WiFi.channel());
+  Info("Hotspot started, IP " + WiFi.softAPIP().toString() +
+       ", channel " + String(WiFi.channel()));
 }
 
 // The setup code
@@ -2885,15 +2885,15 @@ void setup()
 {
   // start Serial port for logging purposes
   Serial.begin(115200);
-  Serial.println("\nDomEspHelper, compile date "+String(compile_date));
-  Serial.println("Reset reason: " + ESP.getResetReason());
+  Info("\nDomEspHelper, compile date " + String(compile_date));
+  Info("Reset reason: " + ESP.getResetReason());
 
   //read configuration from FS json
   if (LittleFS.begin()) {
-    Serial.println("mounted file system");
+    Debug("mounted file system");
     readConfig();
   } else {
-    Serial.println("failed to mount FS");
+    Error("failed to mount FS");
   }
   //end read
   
@@ -2904,11 +2904,10 @@ void setup()
   timeClient.begin();
 
   if (MDNS.begin(host.c_str())) {
-    Serial.println("MDNS responder started");
+    Info("MDNS responder started");
   }
   // Log IP adress
-  Serial.print("IP address: ");
-  Serial.println(WiFi.localIP());  //Print the local IP to access the server
+  Info("IP address: " + WiFi.localIP().toString());
 
   // Register commands on webserver
   server.on("/generate_204", handleNotFound);
@@ -2976,7 +2975,7 @@ void setup()
   
   //Start the server
   server.begin();   
-  Serial.println("Opentherm Helper is waiting for commands");   
+  Info("Opentherm Helper is waiting for commands");
 
   // Enable watchdog timer (5 minutes timeout)
   ESP.wdtEnable(300000); // 5 minutes in milliseconds
@@ -3135,24 +3134,25 @@ void loop()
       static int lastWifiStatus = -1;
       int wifiStatus = static_cast<int>(WiFi.status());
       if (wifiStatus != lastWifiStatus) {
-        Serial.printf("[%lu ms] WiFi status while hotspot active: %d; mode %d, channel %d, clients %u\n",
-                      millis(), wifiStatus, static_cast<int>(WiFi.getMode()), WiFi.channel(),
-                      static_cast<unsigned int>(WiFi.softAPgetStationNum()));
+        Debug("WiFi status while hotspot active: " + String(wifiStatus) +
+              "; mode " + String((int)WiFi.getMode()) +
+              ", channel " + String(WiFi.channel()) +
+              ", clients " + String((unsigned int)WiFi.softAPgetStationNum()));
         lastWifiStatus = wifiStatus;
       }
       if (wifiStatus == WL_CONNECTED) {
-        Serial.printf("[%lu ms] Stopping hotspot because WiFi connected; station IP %s, clients %u\n",
-                      millis(), WiFi.localIP().toString().c_str(),
-                      static_cast<unsigned int>(WiFi.softAPgetStationNum()));
+        Info("Stopping hotspot because WiFi connected; station IP " +
+             WiFi.localIP().toString() + ", clients " +
+             String((unsigned int)WiFi.softAPgetStationNum()));
         if (WiFi.softAPdisconnect(true)) {
           dnsServer.stop();
           apMode = false;
           if (!WiFi.setAutoReconnect(previousWifiAutoReconnect)) {
-            Serial.println("Failed to restore automatic WiFi reconnect");
+            Error("Failed to restore automatic WiFi reconnect");
           }
-          Serial.println("WiFi connected, hotspot stopped");
+          Info("WiFi connected, hotspot stopped");
         } else {
-          Serial.println("Failed to stop WiFi hotspot");
+          Error("Failed to stop WiFi hotspot");
         }
       } else {
         dnsServer.processNextRequest();
@@ -3162,32 +3162,34 @@ void loop()
           if (apWifiRetryInProgress) {
             if (WiFi.disconnect(false, false)) {
               apWifiRetryInProgress = false;
-              Serial.printf("[%lu ms] WiFi retry paused while hotspot is in use\n", millis());
+              Debug("WiFi retry paused while hotspot is in use");
             } else {
-              Serial.println("Failed to pause WiFi retry while hotspot is in use");
+              Error("Failed to pause WiFi retry while hotspot is in use");
             }
           }
         } else if (apWifiRetryInProgress && millis() - lastWifiRetryMillis >= WIFI_CONNECT_TIMEOUT_MS) {
           if (WiFi.disconnect(false, false)) {
             apWifiRetryInProgress = false;
-            Serial.printf("[%lu ms] WiFi retry timed out\n", millis());
+            Error("WiFi retry timed out");
           } else {
-            Serial.println("Failed to stop timed-out WiFi retry");
+            Error("Failed to stop timed-out WiFi retry");
           }
         } else if (!apWifiRetryInProgress && millis() - lastWifiRetryMillis >= WIFI_RETRY_INTERVAL_MS) {
           lastWifiRetryMillis = millis();
           if (wifissid.length() > 0) {
-            Serial.printf("[%lu ms] Retrying configured WiFi; status %d, hotspot channel %d, clients %u\n",
-                          millis(), wifiStatus, WiFi.channel(), hotspotClients);
+            Info("Retrying configured WiFi; status " + String(wifiStatus) +
+                 ", hotspot channel " + String(WiFi.channel()) +
+                 ", clients " + String(hotspotClients));
             apWifiRetryInProgress = true;
             WiFi.begin(wifissid.c_str(), wifipass.c_str());
           } else if (WiFi.SSID().length() > 0) {
-            Serial.printf("[%lu ms] Retrying stored WiFi; status %d, hotspot channel %d, clients %u\n",
-                          millis(), wifiStatus, WiFi.channel(), hotspotClients);
+            Info("Retrying stored WiFi; status " + String(wifiStatus) +
+                 ", hotspot channel " + String(WiFi.channel()) +
+                 ", clients " + String(hotspotClients));
             apWifiRetryInProgress = true;
             WiFi.begin();
           } else {
-            Serial.printf("[%lu ms] WiFi retry skipped: no credentials available\n", millis());
+            Debug("WiFi retry skipped: no credentials available");
           }
         }
       }
