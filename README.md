@@ -182,6 +182,8 @@ Thermostat mode includes:
       ```
     - Make sure your device is connected to WiFi and reachable at the IP address you set.
 
+**Updating the web interface:** Firmware updates often include changes to the files in the `data` folder. A firmware upload does not upload those files, so also upload the updated web interface when needed; see [Uploading GUI files to the device](#uploading-gui-files-to-the-device). Back up your configuration first if uploading a filesystem image.
+
 **Supported hardware:**  
 Only ESP8266-based devices are supported.  
 If you use a different ESP8266 board (not Wemos D1 mini), you must change the `board` option in `platformio.ini` to match your hardware.  
