@@ -557,7 +557,6 @@ void handleGetInfo()
 {
   Debug("HTTP GetInfo request");
   JsonDocument json;
-  char buf[2048];
   json["heap"] = ESP.getFreeHeap();
   json["sketchsize"] = ESP.getSketchSize();
   json["sketchspace"] = ESP.getFreeSketchSpace();
@@ -584,8 +583,9 @@ void handleGetInfo()
   json["compile_date"] = String(compile_date);
   json["mqttLibrary"] = "PubSubClient";
   
-  serializeJson(json, buf, sizeof(buf)); 
-  server.send(200, "application/json", buf);       //Response to the HTTP request
+  String output;
+  serializeJson(json, output);
+  server.send(200, "application/json", output);       //Response to the HTTP request
 }
 
 void sendUploadForm()
@@ -659,9 +659,11 @@ void handleGetConfig()
   json["uptime"] = getUptimeString();
 
   // Send output with pretty formatting
-  char buf[2048];
-  serializeJsonPretty(json, buf, sizeof(buf));
-  server.send(200, "application/json", buf);
+  // Use the heap instead of a large stack buffer (ESP8266 stack is only ~4KB)
+  String output;
+  output.reserve(measureJsonPretty(json) + 1);
+  serializeJsonPretty(json, output);
+  server.send(200, "application/json", output);
 }
 
 void handleConfigJsonFile() {
@@ -676,9 +678,10 @@ void handleConfigJsonFile() {
         // Mask the password
         json["mqttpass"] = "*****";
         json["wifipass"] = "*****";
-        char buf[2048];
-        serializeJsonPretty(json, buf, sizeof(buf));
-        server.send(200, "application/json", buf);
+        String output;
+        output.reserve(measureJsonPretty(json) + 1);
+        serializeJsonPretty(json, output);
+        server.send(200, "application/json", output);
         return;
       }
     } 
@@ -928,6 +931,10 @@ bool serveFile(const char url[])
     else if (endsWith(path,".zip")) contentType = "application./x-zip";
     else if (endsWith(path,".gz")) contentType = "application./x-gzip";
     else if (endsWith(path,".json")) contentType = "application/json";
+    if (endsWith(path,".htm") || endsWith(path,".html")) {
+      const char* method = server.method() == HTTP_GET ? "GET" : "POST";
+      Info("HTTP page requested: " + String(method) + " " + String(path));
+    }
     size_t expected = file.size();
     size_t sent = server.streamFile(file, contentType);
     Debug("File transfer " + String(path) + ": " + String((unsigned long)sent) +
@@ -971,6 +978,8 @@ void handleNotFound()
   // captive portal: send every unknown request (and the root) to the settings page
   if (apMode && (server.uri() == "/" || !LittleFS.exists(server.uri()))) {
     if (LittleFS.exists("/settings.html")) {
+      Info("HTTP page requested via captive portal: " + server.uri() +
+           " -> /settings.html");
       server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/settings.html", true);
       server.send(302, "text/plain", "");
     } else {
@@ -3214,36 +3223,47 @@ void loop()
     handleOpenTherm();
 
     if ((long)(millis() - t_last_state_summary) >= 5000) {
-      String mode = Holiday_Mode ? "holiday" :
-                    (Weather_Dependent_Mode ? "weather-dependent" : climate_Mode);
-      String roomTemperature = mqtttemptopic.length() == 0 ?
-                               String(currentTemperature, 1) :
-                               String(mqttTemperature, 1);
-      String outsideTemperature = selectOutsideTemperature() ?
-                                  String(outside_Temperature, 1) :
-                                  "n/a";
+      const char* mode = Holiday_Mode ? "holiday" :
+                         (Weather_Dependent_Mode ? "weather-dependent" : climate_Mode.c_str());
+      float roomTemperature = mqtttemptopic.length() == 0 ? currentTemperature : mqttTemperature;
+      bool outsideValid = selectOutsideTemperature();
+      char outsideTemperature[8];
+      snprintf(outsideTemperature, sizeof(outsideTemperature),
+               outsideValid ? "%.1f" : "n/a",
+               outsideValid ? outside_Temperature : 0.0f);
 
-      Info("STATE | mode=" + mode +
-           " | holiday=" + String(Holiday_Mode ? "on" : "off") +
-           " | weather=" + String(Weather_Dependent_Mode ? "on" : "off") +
-           " | frost=" + String(FrostProtectionActive ? "on" : "off") +
-           " | heating requested=" + String(enableCentralHeating ? "on" : "off") +
-           " | heating=" + String(CentralHeating ? "on" : "off") +
-           " | cooling requested=" + String(enableCooling ? "on" : "off") +
-           " | cooling=" + String(Cooling ? "on" : "off") +
-           " | hot water=" + String(HotWater ? "on" : "off") +
-           " | flame=" + String(Flame ? "on" : "off") +
-           " | climate setpoint=" + String(climate_SetPoint, 1) + " C" +
-           " | boiler setpoint=" + String(boiler_SetPoint, 1) + " C" +
-           " | DHW setpoint=" + String(dhw_SetPoint, 1) + " C" +
-           " | room=" + roomTemperature + " C" +
-           " | outside=" + outsideTemperature + " C" +
-           " | boiler=" + String(boiler_Temperature, 1) + " C" +
-           " | DHW=" + String(dhw_Temperature, 1) + " C" +
-           " | return=" + String(return_Temperature, 1) + " C" +
-           " | modulation=" + String(modulation, 1) + "%" +
-           " | pressure=" + String(pressure, 2) + " bar" +
-           " | fault=" + String(Fault ? "on" : "off"));
+      char state[512];
+      snprintf(state, sizeof(state),
+               "STATE | mode=%s | holiday=%s | weather=%s | frost=%s"
+               " | heating requested=%s | heating=%s"
+               " | cooling requested=%s | cooling=%s"
+               " | hot water=%s | flame=%s"
+               " | climate setpoint=%.1f C | boiler setpoint=%.1f C | DHW setpoint=%.1f C"
+               " | room=%.1f C | outside=%s"
+               " | boiler=%.1f C | DHW=%.1f C | return=%.1f C"
+               " | modulation=%.1f%% | pressure=%.2f bar | fault=%s",
+               mode,
+               Holiday_Mode ? "on" : "off",
+               Weather_Dependent_Mode ? "on" : "off",
+               FrostProtectionActive ? "on" : "off",
+               enableCentralHeating ? "on" : "off",
+               CentralHeating ? "on" : "off",
+               enableCooling ? "on" : "off",
+               Cooling ? "on" : "off",
+               HotWater ? "on" : "off",
+               Flame ? "on" : "off",
+               climate_SetPoint,
+               boiler_SetPoint,
+               dhw_SetPoint,
+               roomTemperature,
+               outsideTemperature,
+               boiler_Temperature,
+               dhw_Temperature,
+               return_Temperature,
+               modulation,
+               pressure,
+               Fault ? "on" : "off");
+      Info(state);
       t_last_state_summary = millis();
     }
 
