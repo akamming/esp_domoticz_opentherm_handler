@@ -204,6 +204,8 @@ You can easily upload web interface files (HTML, CSS, JS, etc.) to your device u
 **Important:** Uploading a filesystem image replaces the existing LittleFS contents, including `config.json`. A normal firmware upload does not upload the `data` directory or overwrite the filesystem.
 To preserve your configuration, download [http://domesphelper.local/config.json](http://domesphelper.local/config.json), save it in the project's `data` directory, and replace both the masked MQTT and WiFi passwords with their actual values before uploading the image. Keep the resulting file private and do not commit it.
 
+Individual files can also be uploaded via `/upload` and viewed or deleted via `/dir`. These maintenance pages are built into the firmware and remain available before the GUI files are uploaded.
+
 ### First Time setup
 For connecting to wifi:
 - if the device cannot connect to wifi it starts an open hotspot called "domesphelper"

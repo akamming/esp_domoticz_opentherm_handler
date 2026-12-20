@@ -142,15 +142,6 @@ float SwitchHeatingOffAt = 19;                // Automatic switch off when in we
 float ReferenceRoomCompensation = 3;          // In weather dependent mode: Correct with this number per degree celcius difference (air temperature - setpoint) 
 bool BidirectionalReferenceRoomCompensation = false; // If true, compensate in both directions; if false, only increase when room temp < setpoint
 
-// uploadform
-const char HTTP_UPLOAD_FORM[] PROGMEM = 
-    "<form method=\"post\" enctype=\"multipart/form-data\">"
-    "<input type=\"file\" name=\"name\">"
-    "<input class=\"button\" type=\"submit\" value=\"Upload\">"
-    "</form><br/>"
-    "<a href=\"/dir\">Back to directory listing</a>";
-
-
 // Function prototypes
 
 void Debug(String text);

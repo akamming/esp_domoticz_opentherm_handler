@@ -683,11 +683,99 @@ void handleGetInfo()
   server.send(200, "application/json", output);       //Response to the HTTP request
 }
 
+String escapeHtml(const String& text)
+{
+  String escaped;
+  for (size_t i = 0; i < text.length(); ++i) {
+    switch (text[i]) {
+      case '&': escaped += F("&amp;"); break;
+      case '<': escaped += F("&lt;"); break;
+      case '>': escaped += F("&gt;"); break;
+      case '"': escaped += F("&quot;"); break;
+      case '\'': escaped += F("&#39;"); break;
+      default: escaped += text[i];
+    }
+  }
+  return escaped;
+}
+
+String encodeUrl(const String& text, bool preserveSlashes)
+{
+  const char hex[] = "0123456789ABCDEF";
+  String encoded;
+  for (size_t i = 0; i < text.length(); ++i) {
+    unsigned char c = static_cast<unsigned char>(text[i]);
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
+        c == '~' || (preserveSlashes && c == '/')) {
+      encoded += static_cast<char>(c);
+    } else {
+      encoded += '%';
+      encoded += hex[c >> 4];
+      encoded += hex[c & 0x0f];
+    }
+  }
+  return encoded;
+}
+
+// These maintenance pages must remain usable before index.css has been uploaded.
+String maintenancePageStart(const char* title, const char* subtitle)
+{
+  String html = F(R"rawliteral(<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#23314b;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+.shell{max-width:1000px;margin:0 auto;padding:28px 28px 32px}
+.header{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:20px;margin-bottom:24px}
+.eyebrow{color:#526bc5;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+h1{margin:5px 0 4px;color:#18243a;font-size:clamp(24px,3vw,32px);letter-spacing:-.03em;line-height:1.2}
+h2{margin:4px 0 2px;color:#1d2b45;font-size:18px;letter-spacing:-.02em}
+p{margin:0}.description{color:#65728a;font-size:13px}.subtitle{color:#65728a}
+.card{min-width:0;padding:22px;border:1px solid #e1e6f0;border-radius:12px;background:#fff;box-shadow:0 4px 16px rgba(37,53,87,.05)}
+.button{display:inline-flex;min-height:38px;align-items:center;justify-content:center;padding:8px 14px;border:1px solid #d7deeb;border-radius:7px;background:#fff;color:#334560;font:inherit;font-size:13px;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}
+.button:hover{background:#f5f7fc}.primary{border-color:#465fbb;background:#526bc5;color:#fff}.primary:hover{background:#425aa9}
+.danger{border-color:#f0d7d7;color:#aa4040}.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:18px}
+.field{display:grid;gap:6px;margin-top:18px;color:#56647d;font-size:12px;font-weight:600}
+input[type=file]{width:100%;padding:8px;border:1px solid #cfd7e5;border-radius:7px;color:#23314b;font:inherit;font-size:14px}
+.notice{margin-top:16px;padding:12px;border:1px solid #bce6d5;border-radius:8px;background:#eefaf5;color:#23694f;overflow-wrap:anywhere}
+.files{list-style:none;padding:0;margin:18px 0 0}.file{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #edf0f5}
+.file-details{min-width:0}.file-name{color:#526bc5;font-weight:600;overflow-wrap:anywhere}.file-size{margin-top:3px;color:#65728a;font-size:12px}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #aebeff;outline-offset:2px}
+@media(max-width:600px){.shell{padding:20px 16px 28px}.card{padding:19px}}
+</style><title>)rawliteral");
+  html += title;
+  html += F(R"rawliteral(</title></head><body><main class="shell"><header class="header"><div>
+<div class="eyebrow">ESP OpenTherm Control</div><h1>)rawliteral");
+  html += title;
+  html += F("</h1><p class=\"subtitle\">");
+  html += subtitle;
+  html += F(R"rawliteral(</p></div><a class="button" href="/settings.html">Back to Settings</a></header>)rawliteral");
+  return html;
+}
+
+void sendUploadPage(const String& message)
+{
+  String html = maintenancePageStart("Upload files", "Add or replace files on the device.");
+  html += F(R"rawliteral(<section class="card"><div class="eyebrow">Maintenance</div>
+<h2>Upload a file</h2><p class="description">Choose a file to upload to the device filesystem. Existing files with the same name will be replaced.</p>)rawliteral");
+  if (message.length()) {
+    html += F("<p class=\"notice\" role=\"status\">");
+    html += message;
+    html += F("</p>");
+  }
+  html += F(R"rawliteral(<form method="post" action="/upload" enctype="multipart/form-data">
+<label class="field" for="upload-file"><span>File</span></label>
+<input id="upload-file" type="file" name="name" required>
+<div class="actions"><button class="button primary" type="submit">Upload file</button>
+<a class="button" href="/dir">Directory listing</a></div></form></section></main></body></html>)rawliteral");
+  server.send(200, "text/html; charset=UTF-8", html);
+}
+
 void sendUploadForm()
 {
   Debug("sendUploadForm");
 
-  server.send(200, "text/html; charset=UTF-8", (String("Use this form to upload files<BR /><BR />")+String(HTTP_UPLOAD_FORM)).c_str());       //Response to the HTTP request
+  sendUploadPage(String());
 }
 
 void handleFileUpload(){ // upload a new file to the SPIFFS
@@ -711,11 +799,8 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
     if(fsUploadFile) {                                    // If the file was successfully created
       fsUploadFile.close();                               // Close the file again
       Debug("HandleFileUpload Size: " + String(upload.totalSize));
-      // server.send(200, "text/plain", "File succesfully uploaded");
-      server.send(200, "text/html; charset=UTF-8", (String(upload.filename)+
-                                      String(" succesfully uploaded (")+ 
-                                      String(upload.totalSize)+String(" bytes), do you want to upload another file?<BR /><BR />")+
-                                      String(HTTP_UPLOAD_FORM)).c_str()); // send form to upload another file
+      sendUploadPage(escapeHtml(upload.filename) + " successfully uploaded (" +
+                     String(upload.totalSize) + " bytes).");
     } else {
       server.send(500, "text/plain", "500: couldn't create file");
     }
@@ -1047,15 +1132,33 @@ bool serveFile(const char url[])
 
 
 void handleDir() {
-  String html = "<html><head><title>SPIFFS Directory</title></head><body><h1>SPIFFS Files</h1><ul>";
+  String html = maintenancePageStart("Directory listing", "View and manage files on the device.");
+  html += F(R"rawliteral(<section class="card"><div class="eyebrow">Maintenance</div>
+<h2>Device files</h2><p class="description">Open a file or delete it from the device filesystem.</p>
+<div class="actions"><a class="button primary" href="/upload">Upload files</a></div><ul class="files">)rawliteral");
   Dir dir = LittleFS.openDir("/");
+  bool hasFiles = false;
   while (dir.next()) {
+    hasFiles = true;
     String fileName = dir.fileName();
     size_t fileSize = dir.fileSize();
-    html += "<li><a href=\"" + fileName + "\">" + fileName + "</a> (" + String(fileSize) + " bytes) <a href=\"/delete?file=" + fileName + "\">(delete)</a></li>";
+    String filePath = fileName.startsWith("/") ? fileName : "/" + fileName;
+    html += F("<li class=\"file\"><div class=\"file-details\"><a class=\"file-name\" href=\"");
+    html += encodeUrl(filePath, true);
+    html += F("\">");
+    html += escapeHtml(fileName);
+    html += F("</a><div class=\"file-size\">");
+    html += String(fileSize);
+    html += F(" bytes</div></div><a class=\"button danger\" href=\"/delete?file=");
+    html += encodeUrl(fileName, false);
+    html += F("\" aria-label=\"Delete ");
+    html += escapeHtml(fileName);
+    html += F("\">Delete</a></li>");
   }
-  html += "</ul><p><a href=\"/upload\">upload files</a> <a href=\"/settings.html\">back to settings</a></p></body></html>";
-  server.send(200, "text/html", html);
+  html += F("</ul>");
+  if (!hasFiles) html += F("<p class=\"description\">No files found.</p>");
+  html += F("</section></main></body></html>");
+  server.send(200, "text/html; charset=UTF-8", html);
 }
 
 void handleDelete() {
@@ -1074,8 +1177,11 @@ void handleDelete() {
 void handleNotFound()
 {
   Debug("HTTP request not matched: " + server.uri());
+  String path = server.uri();
+  path.replace("+", "%2B");
+  path = ESP8266WebServer::urlDecode(path);
   // captive portal: send every unknown request (and the root) to the settings page
-  if (apMode && (server.uri() == "/" || !LittleFS.exists(server.uri()))) {
+  if (apMode && (path == "/" || !LittleFS.exists(path))) {
     if (LittleFS.exists("/settings.html")) {
       Info("HTTP page requested via captive portal: " + server.uri() +
            " -> /settings.html");
@@ -1088,7 +1194,11 @@ void handleNotFound()
     return;
   }
   // first, try to serve the requested file from flash
-  if (!serveFile(server.uri().c_str()))
+  if (path == CONFIGFILE) {
+    handleConfigJsonFile();
+    return;
+  }
+  if (!serveFile(path.c_str()))
   {
     // create 404 message if no file was found for this URI
     String message = "File Not Found\n\nURI: "+server.uri() + "\nMethod: "+ ( server.method() == HTTP_GET ? "GET" : "POST" ) + "\nArguments "+server.args()+"<BR />";
