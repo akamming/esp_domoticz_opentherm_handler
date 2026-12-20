@@ -42,9 +42,10 @@
 <body onload="loadDebugData();">
     <div class="header">ESP OpenTherm Control - Debug Info</div>
     <div class="outer_frame">
-        <p>Recent log (last 32 messages; long messages are truncated)</p>
+        <p>Live log (updates every second; long messages are truncated)</p>
         <label><input type="checkbox" id="logInfo" disabled onchange="changeLogLevel('info', this.checked)">Info</label>
         <label><input type="checkbox" id="logDebug" disabled onchange="changeLogLevel('debug', this.checked)">Debug</label>
+        <button type="button" onclick="clearLog()">Clear log</button>
         <p id="logStatus" role="status">Loading log...</p>
         <div id="logDisplay" class="json-display log-display"></div>
     </div>
@@ -69,36 +70,67 @@
         let logUpdatePending = false;
         let logRevision = 0;
         let logUpdateError = "";
+        let logBoot = null;
+        let logCursor = 0;
 
         async function fetchWithTimeout(url, options) {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 10000);
             try {
-                return await fetch(url, { ...options, signal: controller.signal });
+                const response = await fetch(url, { ...options, signal: controller.signal });
+                return { response: response, body: await response.text() };
             } finally {
                 clearTimeout(timeout);
             }
         }
 
+        function clearLog() {
+            document.getElementById("logDisplay").textContent = "";
+        }
+
         async function refreshLogs() {
             const revision = logRevision;
             try {
-                const response = await fetchWithTimeout("/logs", { cache: "no-store" });
+                let url = "/logs?after=" + encodeURIComponent(logCursor);
+                if (logBoot !== null) url += "&boot=" + encodeURIComponent(logBoot);
+                const { response, body } = await fetchWithTimeout(url, { cache: "no-store" });
                 if (!response.ok) throw new Error("HTTP " + response.status);
                 const info = response.headers.get("X-Log-Info");
                 const debug = response.headers.get("X-Log-Debug");
                 const save = response.headers.get("X-Config-Save");
+                const boot = response.headers.get("X-Log-Boot");
                 if (!["true", "false"].includes(info) || !["true", "false"].includes(debug) ||
-                    !["saved", "pending", "error"].includes(save)) {
+                    !["saved", "pending", "error"].includes(save) || !boot) {
                     throw new Error("Unsupported logging response");
                 }
-                const text = await response.text();
                 if (revision !== logRevision || logUpdatePending) return;
+
+                const restarted = logBoot !== null && logBoot !== boot;
+                let cursor = restarted ? 0 : logCursor;
+                let hasPosition = logBoot !== null && !restarted;
+                const lines = restarted ? ["--- Device restarted ---\n"] : [];
+                for (const line of body.split("\n")) {
+                    if (!line) continue;
+                    const entry = JSON.parse(line);
+                    if (!Array.isArray(entry) || entry.length !== 2 ||
+                        !Number.isSafeInteger(entry[0]) || entry[0] <= cursor || typeof entry[1] !== "string") {
+                        throw new Error("Invalid log entry");
+                    }
+                    if (hasPosition && entry[0] > cursor + 1) {
+                        lines.push("--- " + (entry[0] - cursor - 1) + " log messages missed ---\n");
+                    }
+                    cursor = entry[0];
+                    hasPosition = true;
+                    lines.push(entry[1] + "\n");
+                }
+
                 const display = document.getElementById("logDisplay");
                 const atBottom = display.scrollHeight - display.scrollTop - display.clientHeight < 10;
                 const previousScroll = display.scrollTop;
-                display.textContent = text || "No log messages yet.";
+                if (lines.length) display.appendChild(document.createTextNode(lines.join("")));
                 display.scrollTop = atBottom ? display.scrollHeight : previousScroll;
+                logBoot = boot;
+                logCursor = cursor;
                 document.getElementById("logInfo").checked = info === "true";
                 document.getElementById("logDebug").checked = debug === "true";
                 document.getElementById("logInfo").disabled = false;
@@ -123,7 +155,7 @@
             document.getElementById("logDebug").disabled = true;
             document.getElementById("logStatus").textContent = "Updating log level...";
             try {
-                const response = await fetchWithTimeout("/loglevel", {
+                const { response } = await fetchWithTimeout("/loglevel", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ level: level, enabled: enabled })

@@ -29,6 +29,7 @@ Hardware Connections (OpenTherm Adapter (http://ihormelnyk.com/pages/OpenTherm) 
 #include <LittleFS.h>             // Filesystem
 #include <NTPClient.h>            // for NTP Client
 #include <WiFiUdp.h>              // is needed by NTP client
+#include <errno.h>
 
 #define NUMBEROFMEASUREMENTS 10 // number of measurements over which to average for outside temp
 #define ENABLE_WIFI_RSSI_RECONNECT 0
@@ -228,7 +229,8 @@ int outsidetempcursor;
 bool debug=false;
 bool infotomqtt = DEFAULT_INFOTOMQTT;
 enum class LogLevel { Info, Debug };
-LogBuffer<32, 192> recentLogs;
+const size_t LOG_ENTRY_SIZE = 192;
+LogBuffer<32, LOG_ENTRY_SIZE> recentLogs;
 
 bool& logLevelEnabled(LogLevel level) {
   return level == LogLevel::Info ? infotomqtt : debug;
@@ -346,8 +348,7 @@ void logToSPIFFS(String message) {
   }
 }
 
-void Log(const char* level, String text, bool enabled = true) {
-  if (!enabled) return;
+void Log(const char* level, String text) {
   text = timeClient.getFormattedTime() + " " + level + ": " + text;
   recentLogs.append(text.c_str());
   if (enableLogToSPIFFS) logToSPIFFS(text);
@@ -358,7 +359,7 @@ void Log(const char* level, String text, bool enabled = true) {
 }
 
 void Debug(String text) {
-  Log("DEBUG", text, logLevelEnabled(LogLevel::Debug));
+  if (logLevelEnabled(LogLevel::Debug)) Log("DEBUG", text);
 }
 
 void Error(String text) {
@@ -366,24 +367,51 @@ void Error(String text) {
 }
 
 void Info(String text) {
-  Log("INFO", text, logLevelEnabled(LogLevel::Info));
+  if (logLevelEnabled(LogLevel::Info)) Log("INFO", text);
 }
 
 void handleLogs() {
-  String output;
-  if (!output.reserve(recentLogs.size() * 192 + 1)) {
-    server.send(503, "text/plain", "Not enough memory to read logs");
-    return;
+  static const String bootId = String(ESP.random(), HEX);
+  uint64_t after = 0;
+  if (server.hasArg("after")) {
+    String value = server.arg("after");
+    const char* start = value.c_str();
+    char* end;
+    errno = 0;
+    after = strtoull(start, &end, 10);
+    if (*start < '0' || *start > '9' || *end != '\0' || errno == ERANGE) {
+      server.send(400, "text/plain", "Invalid log cursor");
+      return;
+    }
   }
-  for (size_t i = 0; i < recentLogs.size(); ++i) {
-    output += recentLogs.at(i);
-    output += '\n';
+  uint64_t last = recentLogs.latestSequence();
+  if (!server.hasArg("boot") || server.arg("boot") != bootId || after > last) {
+    after = 0;
   }
+
   server.sendHeader("Cache-Control", "no-store");
   server.sendHeader("X-Log-Info", logLevelEnabled(LogLevel::Info) ? "true" : "false");
   server.sendHeader("X-Log-Debug", logLevelEnabled(LogLevel::Debug) ? "true" : "false");
   server.sendHeader("X-Config-Save", configSaveFailed ? "error" : (ClimateConfigSaved ? "saved" : "pending"));
-  server.send(200, "text/plain; charset=UTF-8", output);
+  server.sendHeader("X-Log-Boot", bootId);
+  if (!server.chunkedResponseModeStart(200, "application/x-ndjson; charset=UTF-8")) {
+    server.send(505, "text/plain", "HTTP/1.1 required");
+    return;
+  }
+
+  uint64_t first = last - recentLogs.size() + 1;
+  if (after >= first) first = after + 1;
+  for (uint64_t id = first; id <= last; ++id) {
+    const char* message = recentLogs.get(id);
+    if (!message) continue;
+
+    char copy[LOG_ENTRY_SIZE];
+    memcpy(copy, message, strlen(message) + 1);
+    writeLogEntry(id, copy, [](const char* data, size_t length) {
+      server.sendContent(data, length);
+    });
+  }
+  server.chunkedResponseFinalize();
 }
 
 void handleSetLogLevel() {
