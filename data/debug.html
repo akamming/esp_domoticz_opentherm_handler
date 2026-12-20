@@ -45,6 +45,11 @@
         <p>Live log (updates every second; long messages are truncated)</p>
         <label><input type="checkbox" id="logInfo" disabled onchange="changeLogLevel('info', this.checked)">Info</label>
         <label><input type="checkbox" id="logDebug" disabled onchange="changeLogLevel('debug', this.checked)">Debug</label>
+        <button type="button" id="logPollButton" onclick="toggleLogPolling()" aria-label="Pause log polling" title="Pause log polling">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path id="logPollIcon" d="M6 4h3v16H6z M15 4h3v16h-3z" />
+            </svg>
+        </button>
         <button type="button" onclick="clearLog()">Clear log</button>
         <p id="logStatus" role="status">Loading log...</p>
         <div id="logDisplay" class="json-display log-display"></div>
@@ -72,9 +77,12 @@
         let logUpdateError = "";
         let logBoot = null;
         let logCursor = 0;
+        let logPaused = false;
+        let logPollGeneration = 0;
+        let logPollTimer = null;
+        let logRequestController = null;
 
-        async function fetchWithTimeout(url, options) {
-            const controller = new AbortController();
+        async function fetchWithTimeout(url, options, controller = new AbortController()) {
             const timeout = setTimeout(() => controller.abort(), 10000);
             try {
                 const response = await fetch(url, { ...options, signal: controller.signal });
@@ -88,12 +96,36 @@
             document.getElementById("logDisplay").textContent = "";
         }
 
+        function toggleLogPolling() {
+            logPaused = !logPaused;
+            logPollGeneration++;
+            const button = document.getElementById("logPollButton");
+            const label = logPaused ? "Resume log polling" : "Pause log polling";
+            button.setAttribute("aria-label", label);
+            button.title = label;
+            document.getElementById("logPollIcon").setAttribute("d",
+                logPaused ? "M8 4v16l12-8z" : "M6 4h3v16H6z M15 4h3v16h-3z");
+            if (logPaused) {
+                clearTimeout(logPollTimer);
+                logPollTimer = null;
+                if (logRequestController) logRequestController.abort();
+                document.getElementById("logStatus").textContent = "Log polling paused.";
+            } else {
+                document.getElementById("logStatus").textContent = "Resuming log...";
+                refreshLogs();
+            }
+        }
+
         async function refreshLogs() {
+            if (logPaused) return;
+            const generation = logPollGeneration;
             const revision = logRevision;
+            const controller = new AbortController();
+            logRequestController = controller;
             try {
                 let url = "/logs?after=" + encodeURIComponent(logCursor);
                 if (logBoot !== null) url += "&boot=" + encodeURIComponent(logBoot);
-                const { response, body } = await fetchWithTimeout(url, { cache: "no-store" });
+                const { response, body } = await fetchWithTimeout(url, { cache: "no-store" }, controller);
                 if (!response.ok) throw new Error("HTTP " + response.status);
                 const info = response.headers.get("X-Log-Info");
                 const debug = response.headers.get("X-Log-Debug");
@@ -103,7 +135,7 @@
                     !["saved", "pending", "error"].includes(save) || !boot) {
                     throw new Error("Unsupported logging response");
                 }
-                if (revision !== logRevision || logUpdatePending) return;
+                if (generation !== logPollGeneration || revision !== logRevision || logUpdatePending) return;
 
                 const restarted = logBoot !== null && logBoot !== boot;
                 let cursor = restarted ? 0 : logCursor;
@@ -139,11 +171,14 @@
                     (save === "error" ? "Could not save settings; retrying." :
                      save === "pending" ? "Saving settings..." : "Settings saved.");
             } catch (error) {
-                if (revision === logRevision && !logUpdatePending) {
+                if (!logPaused && generation === logPollGeneration && revision === logRevision && !logUpdatePending) {
                     document.getElementById("logStatus").textContent = "Could not load log: " + error.message;
                 }
             } finally {
-                setTimeout(refreshLogs, 1000);
+                if (logRequestController === controller) logRequestController = null;
+                if (!logPaused && generation === logPollGeneration) {
+                    logPollTimer = setTimeout(refreshLogs, 1000);
+                }
             }
         }
 
@@ -163,10 +198,16 @@
                 if (!response.ok) throw new Error("HTTP " + response.status);
             } catch (error) {
                 logUpdateError = "Could not update log level: " + error.message;
+                if (logPaused) document.getElementById(level === "info" ? "logInfo" : "logDebug").checked = !enabled;
                 document.getElementById("logStatus").textContent = logUpdateError;
             } finally {
                 logRevision++;
                 logUpdatePending = false;
+                if (logPaused) {
+                    document.getElementById("logInfo").disabled = false;
+                    document.getElementById("logDebug").disabled = false;
+                    if (!logUpdateError) document.getElementById("logStatus").textContent = "Log polling paused.";
+                }
             }
         }
 
