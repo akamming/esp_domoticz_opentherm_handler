@@ -3058,14 +3058,14 @@ void setup()
     unsigned int percent = total > 0 ? (unsigned int)((uint64_t)progress * 100 / total) : 0;
     Debug("OTA Progress: " + String(percent) + "%");
 
-    // Info line with progress bar at every 5%
+    // Info line with progress bar at every 2%
     static unsigned int lastLoggedStep = 101;
-    unsigned int step = percent / 5;
+    unsigned int step = percent / 2;
     if (step != lastLoggedStep) {
       lastLoggedStep = step;
-      char bar[21];
-      for (unsigned int i = 0; i < 20; i++) bar[i] = i < step ? '#' : '-';
-      bar[20] = '\0';
+      char bar[51];
+      for (unsigned int i = 0; i < 50; i++) bar[i] = i < step ? '#' : '-';
+      bar[50] = '\0';
       Info("OTA progress: [" + String(bar) + "] " + String(percent) + "%");
     }
   });
@@ -3246,7 +3246,7 @@ void loop()
 
     if ((long)(millis() - t_last_state_summary) >= 5000) {
       const char* mode = Holiday_Mode ? "holiday" :
-                         (Weather_Dependent_Mode ? "weather-dependent" : climate_Mode.c_str());
+                         (Weather_Dependent_Mode ? "weather" : climate_Mode.c_str());
       float roomTemperature = mqtttemptopic.length() == 0 ? currentTemperature : mqttTemperature;
       bool outsideValid = selectOutsideTemperature();
       char outsideTemperature[8];
@@ -3254,42 +3254,34 @@ void loop()
                outsideValid ? "%.1f" : "n/a",
                outsideValid ? outside_Temperature : 0.0f);
 
-      char state[640];
+      // Frost protection and faults are only shown while active
+      char alerts[24] = "";
+      if (FrostProtectionActive) strcat(alerts, " | FROST");
+      if (Fault) strcat(alerts, " | FAULT");
+
+      // e.g. "STATE heat | CH=on CL=off HW=off flame=on | room 19.8>20.0 out 3.8 | ..."
+      char state[192];
       snprintf(state, sizeof(state),
-               "STATE | mode=%s | holiday=%s | weather=%s | frost=%s"
-               " | heating requested=%s | heating=%s"
-               " | cooling requested=%s | cooling=%s"
-               " | hot water=%s | flame=%s"
-               " | climate setpoint=%.1f C | boiler setpoint=%.1f C | DHW setpoint=%.1f C"
-               " | room=%.1f C | outside=%s"
-               " | boiler=%.1f C | DHW=%.1f C | return=%.1f C"
-               " | modulation=%.1f%% | pressure=%.2f bar | fault=%s"
-               " | heap=%u | max block=%u | frag=%u%%",
+               "STATE %s | CH=%s CL=%s HW=%s flame=%s"
+               " | room %.1f>%.1f out %s"
+               " | boiler %.1f>%.1f dhw %.1f>%.1f ret %.1f"
+               " | mod %.0f%% %.2fbar%s",
                mode,
-               Holiday_Mode ? "on" : "off",
-               Weather_Dependent_Mode ? "on" : "off",
-               FrostProtectionActive ? "on" : "off",
-               enableCentralHeating ? "on" : "off",
-               CentralHeating ? "on" : "off",
-               enableCooling ? "on" : "off",
-               Cooling ? "on" : "off",
+               CentralHeating ? "on" : (enableCentralHeating ? "req" : "off"),
+               Cooling ? "on" : (enableCooling ? "req" : "off"),
                HotWater ? "on" : "off",
                Flame ? "on" : "off",
-               climate_SetPoint,
-               boiler_SetPoint,
-               dhw_SetPoint,
-               roomTemperature,
+               roomTemperature, climate_SetPoint,
                outsideTemperature,
-               boiler_Temperature,
-               dhw_Temperature,
+               boiler_Temperature, boiler_SetPoint,
+               dhw_Temperature, dhw_SetPoint,
                return_Temperature,
-               modulation,
-               pressure,
-               Fault ? "on" : "off",
-               (unsigned)ESP.getFreeHeap(),
-               (unsigned)ESP.getMaxFreeBlockSize(),
-               (unsigned)ESP.getHeapFragmentation());
+               modulation, pressure,
+               alerts);
       Info(state);
+      Debug("Heap: free=" + String(ESP.getFreeHeap()) +
+            " max block=" + String(ESP.getMaxFreeBlockSize()) +
+            " frag=" + String(ESP.getHeapFragmentation()) + "%");
       t_last_state_summary = millis();
     }
 
