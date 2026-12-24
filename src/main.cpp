@@ -510,6 +510,13 @@ void SendHTTP(String command, String result) {
   // Add MQTT Connection status 
   json["MQTTconnected"] = mqttConnected() ? "true" : "false";
   json["MQTTstate"] = mqttConnectError();
+  bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  json["WiFiConnected"] = wifiConnected;
+  if (wifiConnected) {
+    json["WiFiRSSI"] = WiFi.RSSI();
+  } else {
+    json["WiFiRSSI"] = nullptr;
+  }
 
   // Add BoilerManagementVars
   json["EnableHotWater"] = enableHotWater;
@@ -1111,6 +1118,7 @@ bool serveFile(const char url[])
     if (server.hasArg("download")) contentType = "application/octet-stream";
     else if (endsWith(path,".htm") or endsWith(path,".html")) contentType = "text/html; charset=UTF-8";
     else if (endsWith(path,".css")) contentType = "text/css";
+    else if (endsWith(path,".js")) contentType = "application/javascript";
     else if (endsWith(path,".png")) contentType = "image/png";
     else if (endsWith(path,".gif")) contentType = "image/gif";
     else if (endsWith(path,".jpg")) contentType = "image/jpeg";

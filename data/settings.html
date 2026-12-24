@@ -4,6 +4,7 @@
     <meta name="viewport" content="width=device-width">
     <title>Instellingen & volledige bediening</title>
     <link rel="stylesheet" href="index.css">
+    <script src="wifi.js"></script>
 </head>
 <body class="settings-page" onload="loadSettings();">
     <main class="settings-shell">
@@ -14,6 +15,10 @@
             <p class="settings-subtitle">Monitor your system and manage your device settings.</p>
         </div>
         <div class="header-actions">
+            <span class="mqtt-status" role="status" id="wifiStatus" title="WiFi status unavailable">
+                <span class="wifi-signal" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+                <span class="wifi-status-text">WiFi status unavailable</span>
+            </span>
             <label class="mqtt-status">
                 <input type="checkbox" name="mqttconnected" id="mqttconnected" disabled>
                 <span class="status-dot" aria-hidden="true"></span>
@@ -292,18 +297,10 @@
                 name.textContent = network.ssid;
                 const details = document.createElement('span');
                 details.className = 'wifi-network-details';
-                const signal = network.rssi >= -60 ? { label: 'Strong', bars: 4 } :
-                               network.rssi >= -70 ? { label: 'Good', bars: 3 } :
-                               network.rssi >= -80 ? { label: 'Fair', bars: 2 } :
-                               { label: 'Weak', bars: 1 };
+                const signal = wifiSignalStrength(network.rssi);
                 const indicator = document.createElement('span');
-                indicator.className = 'wifi-signal wifi-signal-' + signal.label.toLowerCase();
                 indicator.setAttribute('aria-hidden', 'true');
-                for (let i = 0; i < 4; i++) {
-                    const bar = document.createElement('span');
-                    if (i < signal.bars) bar.className = 'active';
-                    indicator.appendChild(bar);
-                }
+                renderWifiSignal(indicator, signal);
                 const description = document.createElement('span');
                 description.textContent = signal.label + ' (' + network.rssi + ' dBm) \u00b7 ' + network.security;
                 details.append(indicator, description);
@@ -387,7 +384,15 @@
             var xhttp = new XMLHttpRequest();
             xhttp.onreadystatechange = function () {
                 if (xhttp.readyState == 4 && xhttp.status == 200) {
-                    const json = JSON.parse(xhttp.responseText);
+                    let json;
+                    try {
+                        json = JSON.parse(xhttp.responseText);
+                    } catch (error) {
+                        updateWifiStatus(null);
+                        console.error('Invalid sensor response:', error);
+                        return;
+                    }
+                    updateWifiStatus(json);
                     document.getElementById('otstatus').textContent = json.OpenThermStatus === 'OK' ? 'OpenTherm connected' : 'OpenTherm: ' + json.OpenThermStatus;
                     document.getElementById('otStatusDot').classList.toggle('is-connected', json.OpenThermStatus === 'OK');
                     document.getElementById('flame').checked = json.Flame;
@@ -418,9 +423,12 @@
                     document.getElementById('weatherDependentMode').checked = json.weatherDependentMode;
                     document.getElementById('HolidayMode').checked = json.HolidayMode;
                     document.getElementById('FrostProtectionActive').checked = json.FrostProtectionActive;
+                } else if (xhttp.readyState == 4) {
+                    updateWifiStatus(null);
                 }
             };
             xhttp.open("GET", "http://" + location.hostname + "/GetSensors", true);
+            xhttp.timeout = 4000;
             xhttp.send();
             setTimeout(loadSensors, 5000);
         }
