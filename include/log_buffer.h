@@ -14,8 +14,13 @@ class LogBuffer {
   void append(const char* message) {
     size_t length = strlen(message);
     if (length >= EntrySize) {
-      memcpy(entries[next], message, EntrySize - 4);
-      memcpy(entries[next] + EntrySize - 4, "...", 4);
+      size_t prefixLength = EntrySize - 4;
+      while (prefixLength > 0 &&
+             (static_cast<unsigned char>(message[prefixLength]) & 0xc0) == 0x80) {
+        --prefixLength;
+      }
+      memcpy(entries[next], message, prefixLength);
+      memcpy(entries[next] + prefixLength, "...", 4);
     } else {
       memcpy(entries[next], message, length + 1);
     }

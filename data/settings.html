@@ -126,8 +126,11 @@
             <label class="field field-wide"><span>Inside temperature topic</span><input type="text" id="mqttinsidetemptopic" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
             <label class="field field-wide"><span>Outside temperature topic</span><input type="text" id="mqttoutsidetemptopic" size="32" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
         </div>
+        <h3>Logging</h3>
+        <p class="card-description">These levels apply to all outputs. Errors are always logged.</p>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="debugtomqtt" id="debugtomqtt">Debug logging (all outputs)</label>
+            <label class="check-row"><input type="checkbox" name="infotomqtt" id="infotomqtt">Info logging</label>
+            <label class="check-row"><input type="checkbox" name="debugtomqtt" id="debugtomqtt">Debug logging</label>
         </div>
         <div class="card-actions"><button class="settings-button settings-button-primary" onclick="saveSettings()">Save and Restart</button></div>
     </section>
@@ -438,6 +441,7 @@
                     document.getElementById('mqttinsidetemptopic').value = json.mqtttemptopic;
                     document.getElementById('mqttoutsidetemptopic').value = json.mqttoutsidetemptopic;
                     document.getElementById('mqttretained').checked = json.mqttretained;
+                    document.getElementById('infotomqtt').checked = json.infotomqtt;
                     document.getElementById('debugtomqtt').checked = json.debugtomqtt;
                     document.getElementById('KP').value = +json.KP;
                     document.getElementById('KI').value = +json.KI;
@@ -508,6 +512,7 @@
             obj.mqttoutsidetemptopic = outsideTempTopic;
             obj.mqttretained = document.getElementById('mqttretained').checked;
             obj.usemqttauthentication = document.getElementById('usemqttauthentication').checked;
+            obj.infotomqtt = document.getElementById('infotomqtt').checked;
             obj.debugtomqtt = document.getElementById('debugtomqtt').checked;
             obj.KP = +document.getElementById('KP').value;
             obj.KI = +document.getElementById('KI').value;

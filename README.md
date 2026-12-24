@@ -33,10 +33,10 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - NTP updates are performed only when WiFi is connected to avoid blocking.
 
 ### Debug logging
-- The debug page fetches new log messages every second and appends them until the page is cleared or closed. The pause/play button stops and resumes fetching logs. The device retains up to 32 messages in memory and truncates long messages; the page reports messages missed when that buffer overflows and marks device restarts.
-- The Info and Debug switches control logging globally, including serial, MQTT and filesystem output. Errors are always logged.
+- The debug page fetches new log messages every second and appends them until the page is cleared or closed. The pause/play button stops and resumes fetching logs. The device retains up to 32 messages in memory; the page reports messages missed when that buffer overflows and marks device restarts. Long messages are truncated identically for all outputs.
+- The Info and Debug switches on the settings page, debug page and MQTT (`InfoToMQTT` and `DebugToMQTT`) control the same independent log levels globally, including serial, MQTT and filesystem output. Errors are always logged. With both switches off, only errors are logged.
 - Changes from the debug page or MQTT are saved after a short delay and persist across restarts. The debug page reports save errors; saving is retried automatically.
-- Debug logging can generate many messages and make the device unstable. Filesystem logging is controlled separately.
+- Debug logging is off by default and can generate many messages and make the device unstable. Filesystem logging is controlled separately. MQTT messages are only sent while connected, and the debug page can miss messages if its buffer overflows.
 
 ### OTA (Over-the-Air) Updates
 - Firmware can be updated wirelessly via OTA without needing physical USB connection.
@@ -237,7 +237,7 @@ For connecting to wifi:
 - Publish only valid numeric temperature values: invalid payloads such as `unavailable` can be interpreted as 0 °C.
 - MQTT authentication: Enable if your broker requires username/password
 - MQTT persistence: Retain messages for HA/Domoticz
-- Debug logging: Enable debug logs for all outputs, including MQTT
+- Debug logging: Enable debug logs for all outputs, including MQTT (off by default)
   - **Warning:** Enabling debug logging can make the application unstable due to the large number of log messages. It is only intended for debugging purposes and should not be used in normal operation.
 - Info to MQTT: Enable info logs for all outputs, including MQTT
 - Enable Log to SPIFFS: Enable/disable logging to the device's filesystem

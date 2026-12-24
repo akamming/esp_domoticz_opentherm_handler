@@ -226,7 +226,7 @@ bool configSaveFailed = false;
 float insideTempAt[60];
 float outsidetemp[NUMBEROFMEASUREMENTS];
 int outsidetempcursor;
-bool debug=false;
+bool debug=DEFAULT_DEBUG;
 bool infotomqtt = DEFAULT_INFOTOMQTT;
 enum class LogLevel { Info, Debug };
 const size_t LOG_ENTRY_SIZE = 192;
@@ -351,11 +351,14 @@ void logToSPIFFS(String message) {
 void Log(const char* level, String text) {
   text = timeClient.getFormattedTime() + " " + level + ": " + text;
   recentLogs.append(text.c_str());
-  if (enableLogToSPIFFS) logToSPIFFS(text);
+  const char* stored = recentLogs.get(recentLogs.latestSequence());
+  char message[LOG_ENTRY_SIZE];
+  memcpy(message, stored, strlen(stored) + 1);
+  if (enableLogToSPIFFS) logToSPIFFS(message);
   if (networkReady()) {
-    UpdateMQTTTextSensor(Log_Name, text.c_str(), true);
+    UpdateMQTTTextSensor(Log_Name, message, true);
   }
-  Serial.println(text);
+  Serial.println(message);
 }
 
 void Debug(String text) {
@@ -835,6 +838,8 @@ void handleGetConfig()
   }
   
   // Add runtime info
+  json["debugtomqtt"] = debug;
+  json["infotomqtt"] = infotomqtt;
   json["heap"] = ESP.getFreeHeap();
   json["uptime"] = getUptimeString();
 
@@ -3210,8 +3215,6 @@ void setup()
 {
   // start Serial port for logging purposes
   Serial.begin(115200);
-  Info("\nDomEspHelper, compile date " + String(compile_date));
-  Info("Reset reason: " + ESP.getResetReason());
 
   //read configuration from FS json
   if (LittleFS.begin()) {
@@ -3221,6 +3224,8 @@ void setup()
     Error("failed to mount FS");
   }
   //end read
+  Info("\nDomEspHelper, compile date " + String(compile_date));
+  Info("Reset reason: " + ESP.getResetReason());
   
   // Connect to wifi, or start the open hotspot with captive portal
   connectWifiOrStartAP();
