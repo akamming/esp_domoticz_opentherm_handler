@@ -637,6 +637,99 @@ input:checked + .slider:before {
     max-width: 100%;
     accent-color: #526bc5;
 }
+.boiler-status-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 120px;
+    gap: 12px;
+    width: 100%;
+    margin-top: 18px;
+}
+.boiler-indicators {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+.boiler-indicator,
+.modulation-gauge {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    padding: 10px 4px;
+    border: 1px solid #e6eaf1;
+    border-radius: 8px;
+    background: #f5f7fa;
+    color: #7b879a;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+}
+.boiler-indicator svg {
+    width: 25px;
+    height: 25px;
+    margin-bottom: 5px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.boiler-indicator small {
+    margin-top: 3px;
+    font-size: 10px;
+    font-weight: 400;
+}
+.boiler-indicator.is-active {
+    border-color: #f2d8af;
+    background: #fff8ed;
+    color: #bf7118;
+}
+#hotWaterStatus.is-active {
+    border-color: #cbe2f5;
+    background: #f0f8ff;
+    color: #247cb8;
+}
+.modulation-gauge svg {
+    width: 88px;
+    max-width: 100%;
+    overflow: visible;
+}
+.gauge-track,
+.gauge-accent,
+.gauge-needle path {
+    fill: none;
+    stroke-linecap: round;
+}
+.gauge-track {
+    stroke: #dce3ed;
+    stroke-width: 7;
+}
+.gauge-accent {
+    stroke: #e6ad58;
+    stroke-width: 7;
+    stroke-dasharray: 0 139;
+}
+.modulation-gauge.is-available .gauge-accent {
+    stroke-dasharray: 139 0;
+}
+.gauge-needle {
+    visibility: hidden;
+    fill: #334560;
+    stroke: #334560;
+    stroke-width: 2.5;
+}
+.modulation-gauge.is-available .gauge-needle {
+    visibility: visible;
+}
+.modulation-gauge strong {
+    margin-top: 1px;
+    color: #23314b;
+    font-size: 16px;
+}
+.modulation-gauge > span {
+    margin-top: 2px;
+}
 .thermostat-card .thermo-info {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -733,5 +826,10 @@ input:checked + .slider:before {
     .settings-page .settings-links {
         flex-direction: column;
         gap: 12px;
+    }
+}
+@media (max-width: 380px) {
+    .boiler-status-panel {
+        grid-template-columns: 1fr;
     }
 }

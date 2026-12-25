@@ -89,6 +89,7 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - Allows configuration of MQTT, boiler settings, PID parameters, etc.
 - Supports uploading custom HTML/CSS/JS files to LittleFS filesystem.
 - Provides real-time status and control of the boiler/thermostat.
+- The thermostat shows burner, central heating and hot-water activity, burner modulation, the heating-water setpoint and measured boiler temperature. Unavailable boiler readings are shown as `--`.
 - The thermostat and settings headers show the device's WiFi signal strength, updated with the sensor status. The indicator uses the same signal thresholds and colors as the WiFi network selection dialog; in hotspot mode or when status is unavailable, no signal strength is shown.
 
 ### Configuration Management

@@ -132,6 +132,7 @@ bool boilerTemperatureValid = false;
 float return_Temperature = 0;
 float OT_outside_Temperature = 0;
 float modulation = 0;
+bool modulationValid = false;
 float pressure = 0;
 float flowrate = 0;
 OpenThermResponseStatus responseStatus;
@@ -486,12 +487,14 @@ void SendHTTP(String command, String result) {
 
    // Add boiler sensors
   json["BoilerTemperature"] = float(int(boiler_Temperature*100))/100;
+  json["BoilerTemperatureValid"] = boilerTemperatureValid;
   json["BoilerSetpoint"] = float(int(boiler_SetPoint*100))/100;
   json["DhwTemperature"] = float(int(dhw_Temperature*100))/100;    
   json["ReturnTemperature"] = float(int(return_Temperature*100))/100;
   json["OutsideTemperature"] = float(int(outside_Temperature*100))/100;
   json["OTOutsideTemperature"] = float(int(OT_outside_Temperature*100))/100;
   json["Modulation"] = modulation;
+  json["ModulationValid"] = modulationValid;
   json["Pressure"] = pressure;
   json["Flowrate"] = flowrate;
   json["FaultCode"] = FaultCode;
@@ -1806,6 +1809,7 @@ void handleSetBoilerStatus() {
 
     // modulation is reported on the switches, so make sure we have modulation value as well
     modulation = ot.getModulation();
+    modulationValid = ot.getLastResponseStatus() == OpenThermResponseStatus::SUCCESS;
 
     // Check if we have to send to MQTT for steering vars
     if (networkReady()) {
