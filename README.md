@@ -34,9 +34,9 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 
 ### Debug logging
 - The debug page fetches new log messages every second and appends them until the page is cleared or closed. The pause/play button stops and resumes fetching logs. The device retains up to 32 messages in memory; the page reports messages missed when that buffer overflows and marks device restarts. Long messages are truncated identically for all outputs.
-- The Info and Debug switches on the settings page, debug page and MQTT (`InfoToMQTT` and `DebugToMQTT`) control the same independent log levels globally, including serial, MQTT and filesystem output. Errors are always logged. With both switches off, only errors are logged.
+- The Info and Debug switches on the settings page, debug page and MQTT (`InfoToMQTT` and `DebugToMQTT`) control the same independent log levels globally, including serial and MQTT output. Errors are always logged. With both switches off, only errors are logged.
 - Changes from the debug page or MQTT are saved after a short delay and persist across restarts. The debug page reports save errors; saving is retried automatically.
-- Debug logging is off by default and can generate many messages and make the device unstable. Filesystem logging is controlled separately. MQTT messages are only sent while connected, and the debug page can miss messages if its buffer overflows.
+- Debug logging is off by default and can generate many messages and make the device unstable. MQTT messages are only sent while connected, and the debug page can miss messages if its buffer overflows. Previously created filesystem log files are not deleted automatically.
 
 ### OTA (Over-the-Air) Updates
 - Firmware can be updated wirelessly via OTA without needing physical USB connection.
@@ -124,7 +124,6 @@ The following devices are created using MQTT autodiscovery in Domoticz and Home 
 - A HotWater Setpoint device: (if supported by your boiler) The desired temperature of the hot water reserve in your heating system
 - A Holiday Mode switch: Prevents heating when in thermostat mode (only frost protection)
 - A Weather Dependent Mode switch: When in thermostat mode, decides whether to use the PID regulator or the Weather Dependent mode, where the boiler setpoint is derived from the outside temperature
-- An Enable Log to SPIFFS switch: Controls whether debug/info logs are written to the device's filesystem for debugging purposes
 - A Reset Device button: Triggers a device reboot (equivalent to HTTP /reset command)
 - Several sensors containing the state of the heating system
 - WiFi RSSI sensor: Monitors signal strength in dBm
@@ -241,8 +240,6 @@ For connecting to wifi:
 - Debug logging: Enable debug logs for all outputs, including MQTT (off by default)
   - **Warning:** Enabling debug logging can make the application unstable due to the large number of log messages. It is only intended for debugging purposes and should not be used in normal operation.
 - Info to MQTT: Enable info logs for all outputs, including MQTT
-- Enable Log to SPIFFS: Enable/disable logging to the device's filesystem
-  - **Warning:** Enabling SPIFFS logging can make the device less stable due to frequent file system writes. It is only intended for debugging purposes and should not be used in normal operation.
 
 About the mqtt temperature topic: If you want to use a domoticz sensor to be used, there are several options available, but this is the best way to do it:
 - Install Mosquitto (or another MQTT broker) of you did not yet install a MQTT broker
@@ -287,7 +284,6 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
   "mqttoutsidetemptopic": "your_outside_temperature_topic",
   "debugtomqtt": false,
   "infotomqtt": true,
-  "enableLogToSPIFFS": false,
   "inpin": 4,
   "outpin": 5,
   "temppin": 14,
@@ -325,7 +321,6 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
 - `mqttoutsidetemptopic` (string): MQTT topic for outside temperature sensor (leave empty to use boiler-reported temperature)
 - `debugtomqtt` (boolean): Enable debug messages for all outputs (warning: can cause instability)
 - `infotomqtt` (boolean): Enable info messages for all outputs
-- `enableLogToSPIFFS` (boolean): Enable/disable logging to SPIFFS filesystem (warning: can cause instability, for debugging only)
 - `inpin` (integer): OpenTherm input pin (default: 4, not configurable in current firmware)
 - `outpin` (integer): OpenTherm output pin (default: 5, not configurable in current firmware)
 - `temppin` (integer): DS18B20 temperature sensor pin (default: 14, not configurable in current firmware)

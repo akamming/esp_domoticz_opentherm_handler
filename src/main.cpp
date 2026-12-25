@@ -202,7 +202,6 @@ String mqtt_mqtttemptopic="xyzxyz";
 String mqtt_mqttoutsidetemptopic="xyzxyz";
 bool mqtt_debug=false;
 bool mqtt_infotomqtt = true;
-bool mqtt_enableLogToSPIFFS = true;
 String currentIP = "";  // Keep track of the current IP to only update on change
 #if ENABLE_WIFI_RSSI_RECONNECT
 unsigned long lowWiFiRSSISince = 0;
@@ -294,67 +293,12 @@ NTPClient timeClient(ntpUDP, "europe.pool.ntp.org", 3600, 24 * 60 * 60 * 1000); 
 
 
 
-void logToSPIFFS(String message) {
-  // Check size of log0.txt
-  if (LittleFS.exists("/log0.txt")) {
-    File logFile = LittleFS.open("/log0.txt", "r");
-    if (logFile) {
-      size_t size = logFile.size();
-      logFile.close();
-      if (size >= 51200) { // 50KB
-        // Rotate files
-        for (int i = 9; i >= 0; i--) {
-          String oldName = "/log" + String(i) + ".txt";
-          String newName = "/log" + String(i + 1) + ".txt";
-          if (LittleFS.exists(oldName)) {
-            if (LittleFS.exists(newName)) {
-              LittleFS.remove(newName);
-            }
-            LittleFS.rename(oldName, newName);
-          }
-        }
-        // Delete log10.txt if exists
-        if (LittleFS.exists("/log10.txt")) {
-          LittleFS.remove("/log10.txt");
-        }
-      }
-    }
-  }
-
-  // Check total log size and remove oldest if > 512KB
-  size_t totalSize = 0;
-  for (int i = 0; i <= 10; i++) {
-    String fileName = "/log" + String(i) + ".txt";
-    if (LittleFS.exists(fileName)) {
-      File f = LittleFS.open(fileName, "r");
-      if (f) {
-        totalSize += f.size();
-        f.close();
-      }
-    }
-  }
-  if (totalSize > 524288) { // 512KB
-    // Remove oldest (log10.txt)
-    if (LittleFS.exists("/log10.txt")) {
-      LittleFS.remove("/log10.txt");
-    }
-  }
-
-  // Append message to log0.txt
-  File logFile = LittleFS.open("/log0.txt", "a");
-  if (logFile) {
-    logFile.println(message);
-    logFile.close();
-  }
-}
-
 void Log(const char* level, String text) {
   text = timeClient.getFormattedTime() + " " + level + ": " + text;
   recentLogs.append(text.c_str());
   const char* stored = recentLogs.get(recentLogs.latestSequence());
   char message[LOG_ENTRY_SIZE];
   memcpy(message, stored, strlen(stored) + 1);
-  if (enableLogToSPIFFS) logToSPIFFS(message);
   if (networkReady()) {
     UpdateMQTTTextSensor(Log_Name, message, true);
   }
@@ -1280,8 +1224,6 @@ void readConfig()
 
         infotomqtt = json["infotomqtt"].is<bool>() ? json["infotomqtt"].as<bool>() : DEFAULT_INFOTOMQTT;
 
-        enableLogToSPIFFS = json["enableLogToSPIFFS"].is<bool>() ? json["enableLogToSPIFFS"].as<bool>() : DEFAULT_ENABLE_LOG_TO_SPIFFS;
-
         // PID Settings
         KP = json["KP"].is<float>() ? json["KP"].as<float>() : DEFAULT_KP;
         KI = json["KI"].is<float>() ? json["KI"].as<float>() : DEFAULT_KI;
@@ -1331,7 +1273,6 @@ void readConfig()
   mqttoutsidetemptopic = DEFAULT_MQTTOUTSIDETEMP_TOPIC;
   debug = DEFAULT_DEBUG;
   infotomqtt = DEFAULT_INFOTOMQTT;
-  enableLogToSPIFFS = DEFAULT_ENABLE_LOG_TO_SPIFFS;
   KP = DEFAULT_KP;
   KI = DEFAULT_KI;
   KD = DEFAULT_KD;
@@ -1373,8 +1314,7 @@ bool SaveConfig()
   json["mqttoutsidetemptopic"] = mqttoutsidetemptopic;
   json["debugtomqtt"] = debug;
   json["infotomqtt"] = infotomqtt;
-  json["enableLogToSPIFFS"] = enableLogToSPIFFS;
-  
+
   // add/change the Climate settings
   json["climateMode"] = climate_Mode;
   json["climateSetpoint"] = climate_SetPoint;
@@ -1502,9 +1442,6 @@ void CommunicateSteeringVarsToMQTT() {
 
     // Info
     UpdateMQTTSwitch(Info_Name, mqtt_infotomqtt, infotomqtt, false);
-
-    // Enable Log to SPIFFS
-    UpdateMQTTSwitch(EnableLogToSPIFFS_Name, mqtt_enableLogToSPIFFS, enableLogToSPIFFS, false);
 
     // Frost Protection Active
     UpdateMQTTBinarySensor(FrostProtectionActive_Name, mqtt_FrostProtectionActive, FrostProtectionActive, false);
@@ -2402,11 +2339,6 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   } else if (topicstr.equals(CommandTopic(Info_Name))) {
     CommandSucceeded=handleMQTTLogLevel(LogLevel::Info, mqtt_infotomqtt, value.c_str());
 
-  // Handle enable log to SPIFFS switch command
-  } else if (topicstr.equals(CommandTopic(EnableLogToSPIFFS_Name))) {
-    CommandSucceeded=HandleSwitch(&enableLogToSPIFFS, &mqtt_enableLogToSPIFFS, value.c_str());
-    if (CommandSucceeded) Info("Log to SPIFFS " + String(enableLogToSPIFFS ? "enabled" : "disabled"));
-
   // Handle bidirectional reference room compensation switch command
   } else if (topicstr.equals(CommandTopic(BidirectionalReferenceRoomCompensation_Name))) {
     CommandSucceeded=HandleSwitch(&BidirectionalReferenceRoomCompensation, &mqtt_BidirectionalReferenceRoomCompensation, value.c_str());
@@ -3034,10 +2966,6 @@ bool PublishAllMQTTSensors()
     []() {
       PublishMQTTSwitch(Info_Name);
       UpdateMQTTSwitch(Info_Name, mqtt_infotomqtt, infotomqtt, true);
-    },
-    []() {
-      PublishMQTTSwitch(EnableLogToSPIFFS_Name);
-      UpdateMQTTSwitch(EnableLogToSPIFFS_Name, mqtt_enableLogToSPIFFS, enableLogToSPIFFS, true);
     },
     []() {
       PublishMQTTSetpoint(DHW_Setpoint_Name, 10, 90, false);
