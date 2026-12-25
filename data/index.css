@@ -638,47 +638,40 @@ input:checked + .slider:before {
     accent-color: #526bc5;
 }
 .boiler-status-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 120px;
-    gap: 12px;
-    width: 100%;
-    margin-top: 18px;
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    max-width: 100%;
+    margin-top: 14px;
 }
 .boiler-indicators {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, 40px);
     gap: 6px;
 }
 .boiler-indicator,
 .modulation-gauge {
     display: flex;
     align-items: center;
-    flex-direction: column;
     justify-content: center;
-    min-width: 0;
-    padding: 10px 4px;
+    box-sizing: border-box;
+    height: 40px;
     border: 1px solid #e6eaf1;
     border-radius: 8px;
     background: #f5f7fa;
     color: #7b879a;
-    font-size: 11px;
-    font-weight: 600;
-    text-align: center;
 }
 .boiler-indicator svg {
-    width: 25px;
-    height: 25px;
-    margin-bottom: 5px;
+    width: 22px;
+    height: 22px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-.boiler-indicator small {
-    margin-top: 3px;
-    font-size: 10px;
-    font-weight: 400;
+.boiler-indicator.is-unknown {
+    opacity: .5;
 }
 .boiler-indicator.is-active {
     border-color: #f2d8af;
@@ -690,9 +683,11 @@ input:checked + .slider:before {
     background: #f0f8ff;
     color: #247cb8;
 }
+.modulation-gauge {
+    width: 64px;
+}
 .modulation-gauge svg {
-    width: 88px;
-    max-width: 100%;
+    width: 52px;
     overflow: visible;
 }
 .gauge-track,
@@ -721,14 +716,6 @@ input:checked + .slider:before {
 }
 .modulation-gauge.is-available .gauge-needle {
     visibility: visible;
-}
-.modulation-gauge strong {
-    margin-top: 1px;
-    color: #23314b;
-    font-size: 16px;
-}
-.modulation-gauge > span {
-    margin-top: 2px;
 }
 .thermostat-card .thermo-info {
     display: grid;
@@ -826,10 +813,5 @@ input:checked + .slider:before {
     .settings-page .settings-links {
         flex-direction: column;
         gap: 12px;
-    }
-}
-@media (max-width: 380px) {
-    .boiler-status-panel {
-        grid-template-columns: 1fr;
     }
 }
