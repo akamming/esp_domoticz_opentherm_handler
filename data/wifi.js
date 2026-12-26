@@ -14,12 +14,17 @@ function renderWifiSignal(indicator, signal) {
     }
 }
 
+let lastWifiData = null;
 function updateWifiStatus(data) {
+    lastWifiData = data;
     const status = document.getElementById('wifiStatus');
     const signal = data && data.WiFiConnected === true ? wifiSignalStrength(data.WiFiRSSI) : null;
-    const text = signal ? 'WiFi ' + signal.label + ' (' + data.WiFiRSSI + ' dBm)' :
-                 data && data.WiFiConnected === false ? 'WiFi disconnected' : 'WiFi status unavailable';
+    const text = signal ? t('WiFi {strength} ({rssi} dBm)', { strength: t(signal.label), rssi: data.WiFiRSSI }) :
+                 t(data && data.WiFiConnected === false ? 'WiFi disconnected' : 'WiFi status unavailable');
     renderWifiSignal(status.querySelector('.wifi-signal'), signal);
     status.querySelector('.wifi-status-text').textContent = text;
     status.title = text;
 }
+document.addEventListener('languagechange', function () {
+    if (document.getElementById('wifiStatus')) updateWifiStatus(lastWifiData);
+});

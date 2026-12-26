@@ -394,6 +394,16 @@ input:checked + .slider:before {
     flex-wrap: wrap;
     gap: 20px;
     margin-bottom: 24px;
+    position: relative;
+    padding-right: 155px;
+}
+.page-nav {
+    position: absolute;
+    top: 0;
+    right: 0;
+}
+.page-nav select {
+    max-width: 150px;
 }
 .settings-eyebrow, .card-eyebrow {
     color: #526bc5;
@@ -740,6 +750,7 @@ input:checked + .slider:before {
     color: #56647d;
     font-size: 12px;
     font-weight: 600;
+    overflow-wrap: anywhere;
 }
 .temperature-reading strong {
     color: #23314b;
@@ -799,6 +810,36 @@ input:checked + .slider:before {
     min-height: 8em;
     max-height: 24em;
     overflow-y: auto;
+}
+.file-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+.file-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 0;
+    border-top: 1px solid #edf0f5;
+}
+.file-details {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.file-details a {
+    color: #526bc5;
+    font-weight: 600;
+}
+.file-details div {
+    color: #65728a;
+    font-size: 12px;
+}
+.file-actions {
+    display: flex;
+    gap: 8px;
 }
 @media (min-width: 1280px) {
     .boiler-card {

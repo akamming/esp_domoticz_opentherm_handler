@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <title>Instellingen & volledige bediening</title>
+    <title>Settings &amp; control</title>
     <link rel="stylesheet" href="index.css">
+    <script src="i18n.js"></script>
     <script src="wifi.js"></script>
     <script src="navigation.js" defer></script>
 </head>
@@ -30,8 +32,8 @@
                 <span class="status-dot" id="otStatusDot" aria-hidden="true"></span>
                 <span id="otstatus">Waiting for OpenTherm status</span>
             </span>
-            <a class="settings-button" href="index.html">Back to Thermostat</a>
         </div>
+        <nav class="page-nav" aria-label="Navigate"></nav>
     </header>
     <div class="settings-grid">
     <section class="settings-card">
@@ -95,6 +97,15 @@
         <div class="card-eyebrow">Connectivity</div>
         <h2>Device configuration</h2>
         <p class="card-description">WiFi and MQTT connection settings.</p>
+        <div class="field-grid">
+            <label class="field field-wide"><span>Language</span>
+                <select id="language" onchange="changeLanguage(this)" disabled>
+                    <option value="en">English</option>
+                    <option value="nl">Dutch</option>
+                </select>
+            </label>
+        </div>
+        <p class="card-description">Save and restart to keep the selected language.</p>
         <h3>WiFi</h3>
         <div class="field-grid">
             <div class="field field-wide">
@@ -182,12 +193,6 @@
         </div>
     </section>
     </div>
-    <div class="settings-links">
-        <a href="upload">Click here to upload files</a>
-        <a href="dir">Directory listing</a>
-        <a href="debug.html">Debug Info</a>
-        <a href="index.html">Back to Thermostat</a>
-    </div>
     </main>
     <div class="wifi-dialog" id="wifiDialog" hidden>
         <div class="wifi-dialog-content" role="dialog" aria-modal="true" aria-labelledby="wifiDialogTitle" tabindex="-1">
@@ -206,6 +211,30 @@
     </div>
     <script>
         var wifiScanController = null;
+        var configReady = false;
+        var lastSettingsSensors = null;
+
+        function updateConnectionLabels(json) {
+            document.getElementById('otstatus').textContent = json.OpenThermStatus === 'OK'
+                ? t('OpenTherm connected') : 'OpenTherm: ' + t(json.OpenThermStatus);
+            const mqttConnected = json.MQTTconnected === 'true' || json.MQTTconnected === true;
+            document.getElementById('mqttConnectionText').textContent = t(mqttConnected ? 'MQTT connected' : 'MQTT disconnected');
+            document.getElementById('controlledby').value = t(json.ControlledBy);
+        }
+        document.addEventListener('languagechange', function () {
+            if (lastSettingsSensors) updateConnectionLabels(lastSettingsSensors);
+        });
+
+        async function changeLanguage(select) {
+            const previous = currentLanguage;
+            try {
+                await setLanguage(select.value);
+            } catch (error) {
+                select.value = previous;
+                console.error('Could not load interface language:', error);
+                alert('Could not load interface language: ' + error.message);
+            }
+        }
 
         function openWifiScan() {
             document.getElementById('wifiDialog').hidden = false;
@@ -241,7 +270,7 @@
         async function wifiScanRequest(method, signal) {
             const response = await fetch('/wifiscan', { method: method, cache: 'no-store', signal: signal });
             const data = await response.json();
-            if (!response.ok) throw new Error(data.error || 'WiFi scan failed.');
+            if (!response.ok) throw new Error(t(data.error || 'WiFi scan failed.'));
             return data;
         }
 
@@ -254,7 +283,7 @@
             const rescan = document.getElementById('wifiRescan');
             list.replaceChildren();
             rescan.disabled = true;
-            status.textContent = 'Scanning for networks... This may briefly interrupt the hotspot.';
+            status.textContent = t('Scanning for networks... This may briefly interrupt the hotspot.');
             let timedOut = false;
             const timeout = setTimeout(function () {
                 timedOut = true;
@@ -268,19 +297,19 @@
                     const result = await wifiScanRequest('GET', controller.signal);
                     if (result.status === 'complete') {
                         showWifiNetworks(result.networks);
-                        status.textContent = result.networks.length ? 'Select a network:' : 'No networks found. Try again or enter the SSID manually.';
+                        status.textContent = t(result.networks.length ? 'Select a network:' : 'No networks found. Try again or enter the SSID manually.');
                         return;
                     }
-                    if (result.status !== 'scanning') throw new Error('Unexpected WiFi scan response.');
+                    if (result.status !== 'scanning') throw new Error(t('Unexpected WiFi scan response.'));
                 }
             } catch (error) {
                 if (wifiScanController === controller) {
-                    status.textContent = timedOut ? 'WiFi scan timed out. Please try again.' : (error.message || 'WiFi scan failed. Please try again.');
+                    status.textContent = timedOut ? t('WiFi scan timed out. Please try again.') : (error.message || t('WiFi scan failed. Please try again.'));
                 }
             } finally {
                 clearTimeout(timeout);
                 if (wifiScanController === controller) {
-                    if (timedOut) status.textContent = 'WiFi scan timed out. Please try again.';
+                    if (timedOut) status.textContent = t('WiFi scan timed out. Please try again.');
                     wifiScanController = null;
                     rescan.disabled = false;
                 }
@@ -304,7 +333,7 @@
                 indicator.setAttribute('aria-hidden', 'true');
                 renderWifiSignal(indicator, signal);
                 const description = document.createElement('span');
-                description.textContent = signal.label + ' (' + network.rssi + ' dBm) \u00b7 ' + network.security;
+                description.textContent = t(signal.label) + ' (' + network.rssi + ' dBm) \u00b7 ' + t(network.security);
                 details.append(indicator, description);
                 button.append(name, details);
                 button.addEventListener('click', function () {
@@ -395,7 +424,8 @@
                         return;
                     }
                     updateWifiStatus(json);
-                    document.getElementById('otstatus').textContent = json.OpenThermStatus === 'OK' ? 'OpenTherm connected' : 'OpenTherm: ' + json.OpenThermStatus;
+                    lastSettingsSensors = json;
+                    updateConnectionLabels(json);
                     document.getElementById('otStatusDot').classList.toggle('is-connected', json.OpenThermStatus === 'OK');
                     document.getElementById('flame').checked = json.Flame;
                     document.getElementById('fault').checked = json.Fault;
@@ -414,10 +444,8 @@
                     document.getElementById('mqtttemperature').value = json.mqttTemperature;
                     document.getElementById('modulation').value = json.Modulation;
                     document.getElementById('statuscode').value = json.FaultCode;
-                    document.getElementById('controlledby').value = json.ControlledBy;
                     const mqttConnected = json.MQTTconnected === 'true' || json.MQTTconnected === true;
                     document.getElementById('mqttconnected').checked = mqttConnected;
-                    document.getElementById('mqttConnectionText').textContent = mqttConnected ? 'MQTT connected' : 'MQTT disconnected';
                     document.getElementById('mqttstate').value = json.MQTTstate;
                     document.getElementById('uptime').value = json.uptime;
                     document.getElementById('climateSetpoint').value = json.climateSetpoint;
@@ -467,6 +495,9 @@
                     document.getElementById('ReferenceRoomCompensation').value = +json.ReferenceRoomCompensation;
                     document.getElementById('BidirectionalReferenceRoomCompensation').checked = json.BidirectionalReferenceRoomCompensation;
                     onmqttenabledchanged();
+                    configReady = true;
+                } else if (xhttp.readyState == 4) {
+                    console.error('Could not load configuration: HTTP ' + xhttp.status);
                 }
             };
             xhttp.open("GET", "http://" + location.hostname + "/getconfig", true);
@@ -486,16 +517,20 @@
         }
 
         function saveSettings() {
+            if (!configReady || document.getElementById('language').disabled) {
+                alert(t("Configuration has not loaded. Settings cannot be saved."));
+                return;
+            }
             var server = document.getElementById('mqttserver').value;
             var usemqtt = document.getElementById('mqttenabled').checked;
             var insideTempTopic = document.getElementById('mqttinsidetemptopic').value;
             var outsideTempTopic = document.getElementById('mqttoutsidetemptopic').value;
             if (usemqtt && !isValidIP(server)) {
-                alert("MQTT Server has Invalid IP Adres!");
+                alert(t("MQTT Server has Invalid IP Adres!"));
                 return;
             }
             if (usemqtt && insideTempTopic === outsideTempTopic) {
-                alert("Inside Temperature Topic and Outside Temperature Topic must not be the same. Please enter different topics for each.");
+                alert(t("Inside Temperature Topic and Outside Temperature Topic must not be the same. Please enter different topics for each."));
                 return;
             }
             var xhttp = new XMLHttpRequest();
@@ -503,14 +538,15 @@
             xhttp.setRequestHeader("Content-Type", "application/json");
             xhttp.onreadystatechange = function () {
                 if (xhttp.readyState === 4 && xhttp.status === 200) {
-                    alert("New Config sent, device is rebooting");
+                    alert(t("New Config sent, device is rebooting"));
                 } else {
                     if (xhttp.readyState === 4) {
-                        alert("some error sending the config (" + xhttp.status + ")");
+                        alert(t("some error sending the config ({status})", {status: xhttp.status}));
                     }
                 }
             };
             var obj = new Object();
+            obj.language = document.getElementById('language').value;
             obj.usemqtt = document.getElementById('mqttenabled').checked;
             obj.mqttserver = document.getElementById('mqttserver').value;
             obj.mqttport = +document.getElementById('mqttport').value;
@@ -559,11 +595,11 @@
             xhttp.open("GET", "http://" + location.hostname + "/reset", true);
             xhttp.onreadystatechange = function () {
                 if (xhttp.readyState === 4 && xhttp.status === 200) {
-                    alert("device is rebooting");
+                    alert(t("device is rebooting"));
                     loadConfig();
                 } else {
                     if (xhttp.readyState === 4) {
-                        alert("some error resetting the device (" + xhttp.status + ")");
+                        alert(t("some error resetting the device ({status})", {status: xhttp.status}));
                     }
                 }
             };
@@ -575,9 +611,9 @@
             xhttp.open("GET", "http://" + location.hostname + "/ResetWifiCredentials", true);
             xhttp.onreadystatechange = function () {
                 if (xhttp.readyState === 4 && xhttp.status === 200) {
-                    alert("Wifi credential reset send. Device is rebooting. Connect to the device using your wifi client and enter 192.168.4.1 in your webbrowser to access the device");
+                    alert(t("Wifi credential reset send. Device is rebooting. Connect to the device using your wifi client and enter 192.168.4.1 in your webbrowser to access the device"));
                 } else if (xhttp.readyState === 4) {
-                    alert("some error resetting wifi credentials (" + xhttp.status + ")");
+                    alert(t("some error resetting wifi credentials ({status})", {status: xhttp.status}));
                 }
             };
             xhttp.send();
@@ -588,11 +624,11 @@
             xhttp.open("GET", "http://" + location.hostname + "/removeconfig", true);
             xhttp.onreadystatechange = function () {
                 if (xhttp.readyState === 4 && xhttp.status === 200) {
-                    alert("Config removed, device is rebooting");
+                    alert(t("Config removed, device is rebooting"));
                     loadConfig();
                 } else {
                     if (xhttp.readyState === 4) {
-                        alert("some error removing the config (" + xhttp.status + ")");
+                        alert(t("some error removing the config ({status})", {status: xhttp.status}));
                     }
                 }
             };

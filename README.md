@@ -92,6 +92,8 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - The thermostat shows burner, central heating and hot-water activity, burner modulation, the heating-water setpoint and measured boiler temperature. Unavailable boiler readings are shown as `--`.
 - The thermostat and settings headers show the device's WiFi signal strength, updated with the sensor status. The indicator uses the same signal thresholds and colors as the WiFi network selection dialog; in hotspot mode or when status is unavailable, no signal strength is shown.
 - On iPhone, add the thermostat page to the Home Screen to use it as a standalone web app. Internal navigation stays in the app; upload the current HTML files and `navigation.js` to enable this.
+- Choose English or Dutch under **Settings → Language**, then use **Save and Restart**. The language is stored in `config.json` and defaults to English when absent. Translations are editable in `data/lang-en.json` and `data/lang-nl.json`: keys are the original English texts, and placeholders such as `{name}` must be retained. Raw device data and log messages are not translated.
+- Use the navigation menu at the top right for the thermostat, settings, debug and directory pages. The directory page can rename, delete and open files and links to the upload page; renaming never overwrites an existing file.
 
 ### Configuration Management
 - Configuration stored in JSON format on LittleFS.
@@ -206,7 +208,7 @@ You can easily upload web interface files (HTML, CSS, JS, etc.) to your device u
 **Important:** Uploading a filesystem image replaces the existing LittleFS contents, including `config.json`. A normal firmware upload does not upload the `data` directory or overwrite the filesystem.
 To preserve your configuration, download [http://domesphelper.local/config.json](http://domesphelper.local/config.json), save it in the project's `data` directory, and replace both the masked MQTT and WiFi passwords with their actual values before uploading the image. Keep the resulting file private and do not commit it.
 
-Individual files can also be uploaded via `/upload` and viewed or deleted via `/dir`. These maintenance pages are built into the firmware and remain available before the GUI files are uploaded.
+Individual files can be uploaded via `/upload` and managed via `/dir` once `directory.html` and the other GUI files are installed. The upload page remains built into the firmware and is shown for missing pages, so it remains available before the GUI files are uploaded.
 
 ### First Time setup
 For connecting to wifi:
@@ -222,7 +224,7 @@ For connecting to wifi:
 - scanning may briefly interrupt the hotspot connection; reconnect and scan again if necessary
 - After the ESP is connected, connect to your normal Wifi Access Point again 
 - Enter http://domesphelper.local, http://domesphelper or http://domesphelper.home  (whatever your local domain is in your network) in your browser to connect to the device. 
-- Optional (if you didn't use the OTA FS uploader) If all went correct you should now see a "File not found" error including some buttons to upload files (go to next step), on that page: Upload index.html, settings.html, index.css and favicon.ico
+- Optional (if you didn't use the OTA FS uploader): the built-in upload page appears when the GUI is missing. Upload the web interface files from `data`, including both language files, scripts, stylesheets and HTML pages.
 
 ## Configuration
 (After you've complete the installation, see above): 

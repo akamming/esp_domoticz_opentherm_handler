@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>Debug Info</title>
     <link rel="stylesheet" href="index.css">
+    <script src="i18n.js"></script>
     <script src="navigation.js" defer></script>
 </head>
 <body class="settings-page debug-page" onload="loadDebugData();">
@@ -15,7 +17,7 @@
             <h1>Debug information</h1>
             <p class="settings-subtitle">View live logs and device data.</p>
         </div>
-        <div class="header-actions"><a class="settings-button" href="settings.html">Back to Settings</a></div>
+        <nav class="page-nav" aria-label="Navigate"></nav>
     </header>
     <section class="settings-card">
         <div class="card-eyebrow">Monitoring</div>
@@ -54,9 +56,6 @@
         <div id="configDisplay" class="json-display">Loading config...</div>
     </section>
     </div>
-    <div class="settings-links">
-        <a href="settings.html">Back to Settings</a>
-    </div>
     </main>
     <script>
         let configLoaded = false;
@@ -88,7 +87,7 @@
             logPaused = !logPaused;
             logPollGeneration++;
             const button = document.getElementById("logPollButton");
-            const label = logPaused ? "Resume log polling" : "Pause log polling";
+            const label = t(logPaused ? "Resume log polling" : "Pause log polling");
             button.setAttribute("aria-label", label);
             button.title = label;
             document.getElementById("logPollIcon").setAttribute("d",
@@ -97,9 +96,9 @@
                 clearTimeout(logPollTimer);
                 logPollTimer = null;
                 if (logRequestController) logRequestController.abort();
-                document.getElementById("logStatus").textContent = "Log polling paused.";
+                document.getElementById("logStatus").textContent = t("Log polling paused.");
             } else {
-                document.getElementById("logStatus").textContent = "Resuming log...";
+                document.getElementById("logStatus").textContent = t("Resuming log...");
                 refreshLogs();
             }
         }
@@ -121,23 +120,23 @@
                 const boot = response.headers.get("X-Log-Boot");
                 if (!["true", "false"].includes(info) || !["true", "false"].includes(debug) ||
                     !["saved", "pending", "error"].includes(save) || !boot) {
-                    throw new Error("Unsupported logging response");
+                    throw new Error(t("Unsupported logging response"));
                 }
                 if (generation !== logPollGeneration || revision !== logRevision || logUpdatePending) return;
 
                 const restarted = logBoot !== null && logBoot !== boot;
                 let cursor = restarted ? 0 : logCursor;
                 let hasPosition = logBoot !== null && !restarted;
-                const lines = restarted ? ["--- Device restarted ---\n"] : [];
+                const lines = restarted ? ["--- " + t("Device restarted") + " ---\n"] : [];
                 for (const line of body.split("\n")) {
                     if (!line) continue;
                     const entry = JSON.parse(line);
                     if (!Array.isArray(entry) || entry.length !== 2 ||
                         !Number.isSafeInteger(entry[0]) || entry[0] <= cursor || typeof entry[1] !== "string") {
-                        throw new Error("Invalid log entry");
+                        throw new Error(t("Invalid log entry"));
                     }
                     if (hasPosition && entry[0] > cursor + 1) {
-                        lines.push("--- " + (entry[0] - cursor - 1) + " log messages missed ---\n");
+                        lines.push("--- " + t("{count} log messages missed", {count: entry[0] - cursor - 1}) + " ---\n");
                     }
                     cursor = entry[0];
                     hasPosition = true;
@@ -156,11 +155,11 @@
                 document.getElementById("logInfo").disabled = false;
                 document.getElementById("logDebug").disabled = false;
                 document.getElementById("logStatus").textContent = logUpdateError ||
-                    (save === "error" ? "Could not save settings; retrying." :
+                    t(save === "error" ? "Could not save settings; retrying." :
                      save === "pending" ? "Saving settings..." : "Settings saved.");
             } catch (error) {
                 if (!logPaused && generation === logPollGeneration && revision === logRevision && !logUpdatePending) {
-                    document.getElementById("logStatus").textContent = "Could not load log: " + error.message;
+                    document.getElementById("logStatus").textContent = t("Could not load log: {error}", {error: error.message});
                 }
             } finally {
                 if (logRequestController === controller) logRequestController = null;
@@ -176,7 +175,7 @@
             logUpdateError = "";
             document.getElementById("logInfo").disabled = true;
             document.getElementById("logDebug").disabled = true;
-            document.getElementById("logStatus").textContent = "Updating log level...";
+            document.getElementById("logStatus").textContent = t("Updating log level...");
             try {
                 const { response } = await fetchWithTimeout("/loglevel", {
                     method: "POST",
@@ -185,7 +184,7 @@
                 });
                 if (!response.ok) throw new Error("HTTP " + response.status);
             } catch (error) {
-                logUpdateError = "Could not update log level: " + error.message;
+                logUpdateError = t("Could not update log level: {error}", {error: error.message});
                 if (logPaused) document.getElementById(level === "info" ? "logInfo" : "logDebug").checked = !enabled;
                 document.getElementById("logStatus").textContent = logUpdateError;
             } finally {
@@ -194,7 +193,7 @@
                 if (logPaused) {
                     document.getElementById("logInfo").disabled = false;
                     document.getElementById("logDebug").disabled = false;
-                    if (!logUpdateError) document.getElementById("logStatus").textContent = "Log polling paused.";
+                    if (!logUpdateError) document.getElementById("logStatus").textContent = t("Log polling paused.");
                 }
             }
         }

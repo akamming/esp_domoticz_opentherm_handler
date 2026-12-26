@@ -47,6 +47,7 @@ const unsigned long WIFI_RSSI_RECONNECT_DELAY_MS = 15UL * 60UL * 1000UL;
 
 WiFiClient espClient;
 PubSubClient client(espClient);
+String uiLanguage = "en";
 
 bool mqttConnected() {
   return client.connected();
@@ -656,42 +657,25 @@ String escapeHtml(const String& text)
   return escaped;
 }
 
-String encodeUrl(const String& text, bool preserveSlashes)
-{
-  const char hex[] = "0123456789ABCDEF";
-  String encoded;
-  for (size_t i = 0; i < text.length(); ++i) {
-    unsigned char c = static_cast<unsigned char>(text[i]);
-    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-        (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
-        c == '~' || (preserveSlashes && c == '/')) {
-      encoded += static_cast<char>(c);
-    } else {
-      encoded += '%';
-      encoded += hex[c >> 4];
-      encoded += hex[c & 0x0f];
-    }
-  }
-  return encoded;
-}
-
 // These maintenance pages must remain usable before index.css has been uploaded.
 String maintenancePageStart(const char* title, const char* subtitle)
 {
   String html = F(R"rawliteral(<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<script src="/i18n.js"></script>
 <script src="/navigation.js" defer></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#23314b;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 .shell{max-width:1000px;margin:0 auto;padding:28px 28px 32px}
 .header{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:20px;margin-bottom:24px}
+.header{position:relative;padding-right:155px}.page-nav{position:absolute;right:0;top:0}.page-nav select{max-width:150px}
 .eyebrow{color:#526bc5;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
 h1{margin:5px 0 4px;color:#18243a;font-size:clamp(24px,3vw,32px);letter-spacing:-.03em;line-height:1.2}
 h2{margin:4px 0 2px;color:#1d2b45;font-size:18px;letter-spacing:-.02em}
 p{margin:0}.description{color:#65728a;font-size:13px}.subtitle{color:#65728a}
 .card{min-width:0;padding:22px;border:1px solid #e1e6f0;border-radius:12px;background:#fff;box-shadow:0 4px 16px rgba(37,53,87,.05)}
-.button{display:inline-flex;min-height:38px;align-items:center;justify-content:center;padding:8px 14px;border:1px solid #d7deeb;border-radius:7px;background:#fff;color:#334560;font:inherit;font-size:13px;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}
+.button,.settings-button{display:inline-flex;min-height:38px;align-items:center;justify-content:center;padding:8px 14px;border:1px solid #d7deeb;border-radius:7px;background:#fff;color:#334560;font:inherit;font-size:13px;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}
 .button:hover{background:#f5f7fc}.primary{border-color:#465fbb;background:#526bc5;color:#fff}.primary:hover{background:#425aa9}
 .danger{border-color:#f0d7d7;color:#aa4040}.actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:18px}
 .field{display:grid;gap:6px;margin-top:18px;color:#56647d;font-size:12px;font-weight:600}
@@ -708,7 +692,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #aebe
   html += title;
   html += F("</h1><p class=\"subtitle\">");
   html += subtitle;
-  html += F(R"rawliteral(</p></div><a class="button" href="/settings.html">Back to Settings</a></header>)rawliteral");
+  html += F(R"rawliteral(</p></div><nav class="page-nav" aria-label="Navigate"></nav></header>)rawliteral");
   return html;
 }
 
@@ -726,7 +710,7 @@ void sendUploadPage(const String& message)
 <label class="field" for="upload-file"><span>File</span></label>
 <input id="upload-file" type="file" name="name" required>
 <div class="actions"><button class="button primary" type="submit">Upload file</button>
-<a class="button" href="/dir">Directory listing</a></div></form></section></main></body></html>)rawliteral");
+</div></form></section></main></body></html>)rawliteral");
   server.send(200, "text/html; charset=UTF-8", html);
 }
 
@@ -758,7 +742,7 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
     if(fsUploadFile) {                                    // If the file was successfully created
       fsUploadFile.close();                               // Close the file again
       Debug("HandleFileUpload Size: " + String(upload.totalSize));
-      sendUploadPage(escapeHtml(upload.filename) + " successfully uploaded (" +
+      sendUploadPage(escapeHtml(upload.filename) + " <span>successfully uploaded</span> (" +
                      String(upload.totalSize) + " bytes).");
     } else {
       server.send(500, "text/plain", "500: couldn't create file");
@@ -798,6 +782,7 @@ void handleGetConfig()
   json["infotomqtt"] = infotomqtt;
   json["heap"] = ESP.getFreeHeap();
   json["uptime"] = getUptimeString();
+  json["language"] = uiLanguage;
 
   // Send output with pretty formatting
   // Use the heap instead of a large stack buffer (ESP8266 stack is only ~4KB)
@@ -928,6 +913,13 @@ void handleSaveConfig() {
     server.send(500, "text/plain", Message.c_str());
     return;
   } else {
+    if (!json["language"].isNull() &&
+        (!json["language"].is<const char*>() ||
+         (json["language"] != "en" && json["language"] != "nl"))) {
+      server.send(400, "text/plain", "Unsupported language");
+      return;
+    }
+    if (json["language"].is<const char*>()) uiLanguage = json["language"].as<String>();
 
     // mqtt config
     usemqtt=json["usemqtt"] | usemqtt;
@@ -1093,34 +1085,79 @@ bool serveFile(const char url[])
 }
 
 
-void handleDir() {
-  String html = maintenancePageStart("Directory listing", "View and manage files on the device.");
-  html += F(R"rawliteral(<section class="card"><div class="eyebrow">Maintenance</div>
-<h2>Device files</h2><p class="description">Open a file or delete it from the device filesystem.</p>
-<div class="actions"><a class="button primary" href="/upload">Upload files</a></div><ul class="files">)rawliteral");
+void handleFiles() {
+  JsonDocument json;
+  JsonArray files = json.to<JsonArray>();
   Dir dir = LittleFS.openDir("/");
-  bool hasFiles = false;
   while (dir.next()) {
-    hasFiles = true;
     String fileName = dir.fileName();
-    size_t fileSize = dir.fileSize();
-    String filePath = fileName.startsWith("/") ? fileName : "/" + fileName;
-    html += F("<li class=\"file\"><div class=\"file-details\"><a class=\"file-name\" href=\"");
-    html += encodeUrl(filePath, true);
-    html += F("\">");
-    html += escapeHtml(fileName);
-    html += F("</a><div class=\"file-size\">");
-    html += String(fileSize);
-    html += F(" bytes</div></div><a class=\"button danger\" href=\"/delete?file=");
-    html += encodeUrl(fileName, false);
-    html += F("\" aria-label=\"Delete ");
-    html += escapeHtml(fileName);
-    html += F("\">Delete</a></li>");
+    if (fileName == "/.config.tmp" || fileName == ".config.tmp") continue;
+    JsonObject file = files.add<JsonObject>();
+    file["name"] = fileName.startsWith("/") ? fileName : "/" + fileName;
+    file["size"] = dir.fileSize();
   }
-  html += F("</ul>");
-  if (!hasFiles) html += F("<p class=\"description\">No files found.</p>");
-  html += F("</section></main></body></html>");
-  server.send(200, "text/html; charset=UTF-8", html);
+  String response;
+  if (json.overflowed() || !response.reserve(measureJson(json) + 1) ||
+      serializeJson(json, response) == 0) {
+    server.send(500, "application/json", "{\"error\":\"Unable to list files\"}");
+    return;
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", response);
+}
+
+bool validFilePath(const String& path) {
+  if (!path.startsWith("/") || path.length() < 2 || path.endsWith("/") ||
+      path.indexOf("//") >= 0 || path.indexOf("/../") >= 0 ||
+      path.endsWith("/..") || path.indexOf("/./") >= 0 ||
+      path.endsWith("/.") || path.indexOf('\\') >= 0 ||
+      path == "/.config.tmp") return false;
+  for (size_t i = 0; i < path.length(); ++i) {
+    if (static_cast<unsigned char>(path[i]) < 32) return false;
+  }
+  return true;
+}
+
+void handleRenameFile() {
+  JsonDocument json;
+  if (deserializeJson(json, server.arg("plain")) ||
+      !json["path"].is<const char*>() || !json["name"].is<const char*>()) {
+    server.send(400, "text/plain", "Invalid request");
+    return;
+  }
+  String path = json["path"].as<String>();
+  String name = json["name"].as<String>();
+  String target = path.substring(0, path.lastIndexOf('/') + 1) + name;
+  if (!validFilePath(path) || !validFilePath(target) || name.indexOf('/') >= 0 ||
+      name == "." || name == "..") {
+    server.send(400, "text/plain", "Invalid filename");
+  } else if (!LittleFS.exists(path)) {
+    server.send(404, "text/plain", "File not found");
+  } else if (LittleFS.exists(target)) {
+    server.send(409, "text/plain", "A file with that name already exists");
+  } else if (!LittleFS.rename(path, target)) {
+    server.send(500, "text/plain", "Could not rename file");
+  } else {
+    server.send(200, "text/plain", "File renamed");
+  }
+}
+
+void handleDeleteFile() {
+  JsonDocument json;
+  if (deserializeJson(json, server.arg("plain")) || !json["path"].is<const char*>()) {
+    server.send(400, "text/plain", "Invalid request");
+    return;
+  }
+  String path = json["path"].as<String>();
+  if (!validFilePath(path)) {
+    server.send(400, "text/plain", "Invalid filename");
+  } else if (!LittleFS.exists(path)) {
+    server.send(404, "text/plain", "File not found");
+  } else if (!LittleFS.remove(path)) {
+    server.send(500, "text/plain", "Could not delete file");
+  } else {
+    server.send(200, "text/plain", "File deleted");
+  }
 }
 
 void handleDelete() {
@@ -1142,8 +1179,8 @@ void handleNotFound()
   String path = server.uri();
   path.replace("+", "%2B");
   path = ESP8266WebServer::urlDecode(path);
-  // captive portal: send every unknown request (and the root) to the settings page
-  if (apMode && (path == "/" || !LittleFS.exists(path))) {
+  // Captive-portal probes and the root open settings in hotspot mode.
+  if (apMode && (path == "/" || path == "/generate_204" || path == "/hotspot-detect.html")) {
     if (LittleFS.exists("/settings.html")) {
       Info("HTTP page requested via captive portal: " + server.uri() +
            " -> /settings.html");
@@ -1162,17 +1199,7 @@ void handleNotFound()
   }
   if (!serveFile(path.c_str()))
   {
-    // create 404 message if no file was found for this URI
-    String message = "File Not Found\n\nURI: "+server.uri() + "\nMethod: "+ ( server.method() == HTTP_GET ? "GET" : "POST" ) + "\nArguments "+server.args()+"<BR />";
-    
-    for (uint8_t i = 0; i < server.args(); i++)
-    {
-      message += server.argName(i)+"="+server.arg(i)+"<BR />";
-    }
-
-    message += "<BR /><a href=\"upload\">Click here to upload the gui files</a>";
-    
-    server.send(404, "text/html; charset=UTF-8", message.c_str());
+    sendUploadPage("File not found. Upload the missing file.");
   }
 }
 
@@ -1212,6 +1239,7 @@ void readConfig()
       JsonDocument json;
       auto deserializeError = deserializeJson(json, buf.get(), size);
       if (!deserializeError) {
+        uiLanguage = json["language"] == "nl" ? "nl" : "en";
         // mqtt config
         usemqtt = json["usemqtt"].is<bool>() ? json["usemqtt"].as<bool>() : DEFAULT_USEMQTT;
         usemqttauthentication = json["usemqttauthentication"].is<bool>() ? json["usemqttauthentication"].as<bool>() : DEFAULT_USEMQTTAUTH;
@@ -1265,6 +1293,7 @@ void readConfig()
   }
 
   // If config file does not exist, initialize all variables with defaults
+  uiLanguage = "en";
   usemqtt = DEFAULT_USEMQTT;
   usemqttauthentication = DEFAULT_USEMQTTAUTH;
   mqttserver = DEFAULT_MQTTSERVER;
@@ -1319,6 +1348,7 @@ bool SaveConfig()
   json["mqttoutsidetemptopic"] = mqttoutsidetemptopic;
   json["debugtomqtt"] = debug;
   json["infotomqtt"] = infotomqtt;
+  json["language"] = uiLanguage;
 
   // add/change the Climate settings
   json["climateMode"] = climate_Mode;
@@ -3199,7 +3229,12 @@ void setup()
   server.on("/upload", HTTP_GET, sendUploadForm);  
   server.on("/upload", HTTP_POST, [](){ server.send(200); }, handleFileUpload);
   server.on("/config.json", handleConfigJsonFile); // serve config.json from file, masking password
-  server.on("/dir", handleDir);
+  server.on("/dir", HTTP_GET, []() {
+    if (!serveFile("/directory.html")) sendUploadPage("Directory page not found. Upload the missing file.");
+  });
+  server.on("/api/files", HTTP_GET, handleFiles);
+  server.on("/api/rename", HTTP_POST, handleRenameFile);
+  server.on("/api/delete", HTTP_POST, handleDeleteFile);
   server.on("/delete", handleDelete);
   server.onNotFound(handleNotFound);
 

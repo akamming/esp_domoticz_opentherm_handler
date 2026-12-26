@@ -11,3 +11,29 @@ document.addEventListener('click', function (event) {
     event.preventDefault();
     location.assign(url.href);
 });
+
+document.addEventListener('DOMContentLoaded', function () {
+    const nav = document.querySelector('.page-nav');
+    if (!nav) return;
+    const select = document.createElement('select');
+    select.className = 'settings-button';
+    select.setAttribute('aria-label', 'Navigate');
+    const placeholder = new Option('Navigate', '');
+    placeholder.disabled = true;
+    select.add(placeholder);
+    [
+        ['index.html', 'Thermostat'],
+        ['settings.html', 'Settings'],
+        ['debug.html', 'Debug'],
+        ['directory.html', 'Directory listing']
+    ].forEach(function ([url, label]) {
+        select.add(new Option(label, url));
+    });
+    const page = location.pathname.split('/').pop();
+    select.value = page === '' ? 'index.html' : page === 'dir' ? 'directory.html' : page;
+    select.addEventListener('change', function () {
+        location.assign('/' + select.value);
+    });
+    nav.appendChild(select);
+    if (typeof applyTranslations === 'function') applyTranslations();
+});
