@@ -680,6 +680,8 @@ String maintenancePageStart(const char* title, const char* subtitle)
 {
   String html = F(R"rawliteral(<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="/navigation.js" defer></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#23314b;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 .shell{max-width:1000px;margin:0 auto;padding:28px 28px 32px}
@@ -1125,9 +1127,9 @@ void handleDelete() {
   if (server.hasArg("file")) {
     String fileName = server.arg("file");
     if (LittleFS.remove("/" + fileName)) {
-      server.send(200, "text/html", "<p>File deleted. <a href=\"/dir\">Back to dir</a></p>");
+      server.send(200, "text/html", "<meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><script src=\"/navigation.js\" defer></script><p>File deleted. <a href=\"/dir\">Back to dir</a></p>");
     } else {
-      server.send(200, "text/html", "<p>Failed to delete file. <a href=\"/dir\">Back to dir</a></p>");
+      server.send(200, "text/html", "<meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><script src=\"/navigation.js\" defer></script><p>Failed to delete file. <a href=\"/dir\">Back to dir</a></p>");
     }
   } else {
     server.send(400, "text/plain", "Missing file parameter");

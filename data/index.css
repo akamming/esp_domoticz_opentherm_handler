@@ -629,6 +629,13 @@ input:checked + .slider:before {
 .thermostat-card .thermo-flex {
     margin-top: 16px;
 }
+.thermo-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    max-width: 100%;
+}
 .thermostat-card .thermo-canvas {
     cursor: pointer;
 }
@@ -639,14 +646,14 @@ input:checked + .slider:before {
 }
 .boiler-status-panel {
     display: flex;
+    flex-direction: column;
     justify-content: center;
     gap: 6px;
     max-width: 100%;
-    margin-top: 14px;
 }
 .boiler-indicators {
     display: grid;
-    grid-template-columns: repeat(3, 40px);
+    justify-items: center;
     gap: 6px;
 }
 .boiler-indicator,
@@ -655,6 +662,7 @@ input:checked + .slider:before {
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
+    width: 40px;
     height: 40px;
     border: 1px solid #e6eaf1;
     border-radius: 8px;
@@ -683,11 +691,8 @@ input:checked + .slider:before {
     background: #f0f8ff;
     color: #247cb8;
 }
-.modulation-gauge {
-    width: 64px;
-}
 .modulation-gauge svg {
-    width: 52px;
+    width: 32px;
     overflow: visible;
 }
 .gauge-track,
@@ -813,5 +818,45 @@ input:checked + .slider:before {
     .settings-page .settings-links {
         flex-direction: column;
         gap: 12px;
+    }
+    .thermostat-page .settings-shell {
+        padding: 14px 16px 16px;
+    }
+    .thermostat-page .settings-header {
+        gap: 10px;
+        margin-bottom: 12px;
+    }
+    .thermostat-card .thermo-flex {
+        margin-top: 4px;
+    }
+    .thermostat-card .thermo-info {
+        gap: 8px;
+        margin-top: 10px;
+    }
+    .thermostat-card .temperature-reading {
+        gap: 2px;
+        padding: 8px;
+    }
+    .thermostat-card .field-grid,
+    .thermostat-card .check-list {
+        margin-top: 10px;
+    }
+}
+@media (max-width: 360px) {
+    .thermostat-card .thermo-canvas-wrap {
+        width: calc(100vw - 154px);
+        height: calc(100vw - 154px);
+    }
+    .thermostat-card .thermo-canvas {
+        width: 100%;
+        height: 100%;
+    }
+    .thermostat-card .thermo-label0 {
+        left: 17%;
+        top: 87%;
+    }
+    .thermostat-card .thermo-label30 {
+        right: 17%;
+        top: 87%;
     }
 }
