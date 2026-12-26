@@ -700,7 +700,7 @@ void sendUploadPage(const String& message)
 {
   String html = maintenancePageStart("Upload files", "Add or replace files on the device.");
   html += F(R"rawliteral(<section class="card"><div class="eyebrow">Maintenance</div>
-<h2>Upload a file</h2><p class="description">Choose a file to upload to the device filesystem. Existing files with the same name will be replaced.</p>)rawliteral");
+<h2>Upload file</h2><p class="description">Choose a file to upload to the device filesystem. Existing files with the same name will be replaced.</p>)rawliteral");
   if (message.length()) {
     html += F("<p class=\"notice\" role=\"status\">");
     html += message;

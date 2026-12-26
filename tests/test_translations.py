@@ -52,6 +52,16 @@ class TranslationTests(unittest.TestCase):
             parser.feed((DATA / filename).read_text(encoding="utf-8-sig"))
         self.assertEqual(parser.texts - self.dutch.keys() - untranslated, set())
 
+    def test_upload_page_text_has_a_translation(self):
+        source = (DATA.parent / "src" / "main.cpp").read_text(encoding="utf-8")
+        upload_page = source.split("void sendUploadPage(", 1)[1].split("void sendUploadForm(", 1)[0]
+        fragments = re.findall(r'R"rawliteral\((.*?)\)rawliteral"', upload_page, re.DOTALL)
+        self.assertTrue(fragments)
+        parser = VisibleText()
+        for fragment in fragments:
+            parser.feed(fragment)
+        self.assertEqual(parser.texts - self.dutch.keys(), set())
+
     def test_literal_dynamic_messages_have_a_translation(self):
         messages = set()
         for path in DATA.iterdir():
