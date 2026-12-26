@@ -74,7 +74,7 @@ bool mqttPublishJson(const String& topic, JsonDocument& json, bool retained) {
   std::unique_ptr<char[]> payload(new char[payloadSize]);
   size_t bytesWritten = serializeJson(json, payload.get(), payloadSize);
   if (bytesWritten == 0 || bytesWritten >= payloadSize) {
-    Error("Failed to serialize MQTT JSON payload");
+    Error(F("Failed to serialize MQTT JSON payload"));
     return false;
   }
   return mqttPublish(topic.c_str(), payload.get(), retained);
@@ -512,7 +512,7 @@ void SendHTTP(String command, String result) {
 }
 
 void handleResetWifiCredentials() {
-  Info("Resetting Wifi Credentials");
+  Info(F("Resetting Wifi Credentials"));
   String previousSsid = wifissid;
   String previousPassword = wifipass;
   wifissid = "";
@@ -529,7 +529,7 @@ void handleResetWifiCredentials() {
   SendHTTP("ResetWifiCredentials","OK");
   delay(500);
 
-  Debug("Trigger watchdog to reset wemos");
+  Debug(F("Trigger watchdog to reset wemos"));
   wdt_disable();
   wdt_enable(WDTO_15MS);
   while (1) {}
@@ -538,7 +538,7 @@ void handleResetWifiCredentials() {
 
 
 void handleGetSensors() {
-  Debug("HTTP GetSensors request");
+  Debug(F("HTTP GetSensors request"));
   SendHTTP("GetSensors","OK"); // Add actual sensor data here
 }
 
@@ -605,7 +605,7 @@ void handleCommand() {
 
 void handleGetInfo()
 {
-  Debug("HTTP GetInfo request");
+  Debug(F("HTTP GetInfo request"));
   JsonDocument json;
   json["heap"] = ESP.getFreeHeap();
   json["sketchsize"] = ESP.getSketchSize();
@@ -716,7 +716,7 @@ void sendUploadPage(const String& message)
 
 void sendUploadForm()
 {
-  Debug("sendUploadForm");
+  Debug(F("sendUploadForm"));
 
   sendUploadPage(String());
 }
@@ -724,7 +724,7 @@ void sendUploadForm()
 void handleFileUpload(){ // upload a new file to the SPIFFS
   HTTPUpload& upload = server.upload();
   if(upload.status == UPLOAD_FILE_START){
-    Debug("Upload file start");
+    Debug(F("Upload file start"));
     String filename = upload.filename;
     if(!filename.startsWith("/")) filename = "/"+filename;
     Debug("HandleFileUpload Name: " + filename);
@@ -734,11 +734,11 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
     }
     filename = String();
   } else if(upload.status == UPLOAD_FILE_WRITE){
-    Debug("Upload file write");
+    Debug(F("Upload file write"));
     if(fsUploadFile)
       fsUploadFile.write(upload.buf, upload.currentSize); // Write the received bytes to the file
   } else if(upload.status == UPLOAD_FILE_END){
-    Debug("Upload file end");
+    Debug(F("Upload file end"));
     if(fsUploadFile) {                                    // If the file was successfully created
       fsUploadFile.close();                               // Close the file again
       Debug("HandleFileUpload Size: " + String(upload.totalSize));
@@ -752,7 +752,7 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
 
 void handleGetConfig()
 {
-  Debug("HTTP GetConfig request");
+  Debug(F("HTTP GetConfig request"));
   JsonDocument json;
 
   // First load config from file
@@ -762,7 +762,7 @@ void handleGetConfig()
       DeserializationError error = deserializeJson(json, configFile);
       configFile.close();
       if (error) {
-        Error("Failed to read config file");
+        Error(F("Failed to read config file"));
         server.send(500, "application/json", "{\"error\":\"Failed to read config file\"}");
         return;
       }
@@ -793,7 +793,7 @@ void handleGetConfig()
 }
 
 void handleConfigJsonFile() {
-  Debug("HTTP config JSON request");
+  Debug(F("HTTP config JSON request"));
   if (LittleFS.exists(CONFIGFILE)) {
     File configFile = LittleFS.open(CONFIGFILE, "r");
     if (configFile) {
@@ -902,7 +902,7 @@ void handleWifiScanResults() {
 }
 
 void handleSaveConfig() {
-  Debug("HTTP save configuration request");
+  Debug(F("HTTP save configuration request"));
   String Message;
 
   // try to deserialize
@@ -998,13 +998,13 @@ void handleSaveConfig() {
 }
 
 void handleRemoveConfig() {
-  Debug("HTTP remove configuration request");
+  Debug(F("HTTP remove configuration request"));
   
   if (LittleFS.exists(CONFIGFILE)) {
-    Info("Config file exists, removing configfile");
+    Info(F("Config file exists, removing configfile"));
     LittleFS.remove(CONFIGFILE);
     server.send(200, "text/plain", "Config file removed");
-    Debug("Configfile removed");
+    Debug(F("Configfile removed"));
     delay(500); // wait for server send to finish
     ESP.restart(); // restart
   } else {
@@ -1015,7 +1015,7 @@ void handleRemoveConfig() {
 }
 
 void handleReset() {
-  Info("Device reset requested");
+  Info(F("Device reset requested"));
   
   server.send(200, "text/plain", "Device Reset");
   delay(500); // wait for server send to finish
@@ -1229,7 +1229,7 @@ void readConfig()
 {
   if (LittleFS.exists(CONFIGFILE)) {
     //file exists, reading and loading
-    Debug("Reading configuration file");
+    Debug(F("Reading configuration file"));
     File configFile = LittleFS.open(CONFIGFILE, "r");
     if (configFile) {
       size_t size = configFile.size();
@@ -1283,12 +1283,12 @@ void readConfig()
         Weather_Dependent_Mode = json["weatherDependentMode"].is<bool>() ? json["weatherDependentMode"].as<bool>() : DEFAULT_WEATHERDEPENDENTMODE;
         Holiday_Mode = json["holidayMode"].is<bool>() ? json["holidayMode"].as<bool>() : DEFAULT_HOLIDAYMODE;
         configFile.close();
-        Info("Configuration loaded");
+        Info(F("Configuration loaded"));
         return;
       }
       configFile.close();
     } else {
-      Debug("failed to load json config");
+      Debug(F("failed to load json config"));
     }
   }
 
@@ -1326,13 +1326,13 @@ void readConfig()
   Holiday_Mode = DEFAULT_HOLIDAYMODE;
   // Save the new config file with defaults
   SaveConfig();
-  Info("No configuration file found; using defaults");
+  Info(F("No configuration file found; using defaults"));
 }
 
 bool SaveConfig()
 {
   JsonDocument json;
-  Debug("SaveConfig()");
+  Debug(F("SaveConfig()"));
 
   // mqtt config
   json["usemqtt"] = usemqtt;
@@ -1375,7 +1375,7 @@ bool SaveConfig()
   if (!configFile) {
     configSaveFailed = true;
     DelayedSaveConfig();
-    Error("Unable to open temporary configuration file");
+    Error(F("Unable to open temporary configuration file"));
     return false;
   }
   size_t expected = measureJson(json);
@@ -1385,14 +1385,14 @@ bool SaveConfig()
     LittleFS.remove("/.config.tmp");
     configSaveFailed = true;
     DelayedSaveConfig();
-    Error("Failed to save configuration");
+    Error(F("Failed to save configuration"));
     return false;
   }
 
   configSaveFailed = false;
   ClimateConfigSaved = true;
-  Debug("Configfile saved");
-  Info("Configuration saved");
+  Debug(F("Configfile saved"));
+  Info(F("Configuration saved"));
   return true;
 }
 
@@ -1645,13 +1645,13 @@ void handleClimateProgram()
   static ClimateFallback lastFallback = ClimateFallback::None;
   if (fallback != lastFallback) {
     if (fallback == ClimateFallback::NoOutside) {
-      Error("Weather control stopped: no valid outside temperature");
+      Error(F("Weather control stopped: no valid outside temperature"));
     } else if (fallback == ClimateFallback::WeatherOnly) {
-      Info("No valid room temperature: using weather control without room compensation");
+      Info(F("No valid room temperature: using weather control without room compensation"));
     } else if (fallback == ClimateFallback::NoLocalRoom) {
-      Error("Climate control stopped: no valid local room temperature");
+      Error(F("Climate control stopped: no valid local room temperature"));
     } else {
-      Info("Climate control resumed with valid temperatures");
+      Info(F("Climate control resumed with valid temperatures"));
     }
     lastFallback = fallback;
   }
@@ -1713,7 +1713,7 @@ void handleClimateProgram()
       if (!(HotWater or Weather_Dependent_Mode)) {
         UpdatePID(climate_SetPoint,roomTemperature);
       } else {
-        Debug("Skipping PID update, Hotwater or Weather dependent mode active");
+        Debug(F("Skipping PID update, Hotwater or Weather dependent mode active"));
       }
 
       // reset timestamp
@@ -1787,7 +1787,7 @@ void handleSetBoilerStatus() {
   if (responseStatus == OpenThermResponseStatus::SUCCESS) {
     // Yes we have a connection, update statuses
     if (!communicationKnown || communicationLost) {
-      Info("OpenTherm boiler communication established");
+      Info(F("OpenTherm boiler communication established"));
     }
     communicationKnown = true;
     communicationLost = false;
@@ -1814,9 +1814,9 @@ void handleSetBoilerStatus() {
       }
       if (Fault != previousFault) {
         if (Fault) {
-          Error("Boiler fault detected");
+          Error(F("Boiler fault detected"));
         } else {
-          Info("Boiler fault cleared");
+          Info(F("Boiler fault cleared"));
         }
       }
     }
@@ -1856,33 +1856,33 @@ void handleSetBoilerStatus() {
     // Execute the next command in the next call
   } else {
     if (!communicationKnown) {
-      Error("OpenTherm boiler communication unavailable");
+      Error(F("OpenTherm boiler communication unavailable"));
     } else if (!communicationLost) {
-      Error("OpenTherm boiler communication lost");
+      Error(F("OpenTherm boiler communication lost"));
     }
     communicationKnown = true;
     communicationLost = true;
     if (responseStatus == OpenThermResponseStatus::NONE) {
-      Debug("Opentherm Error: OpenTherm is not initialized");
+      Debug(F("Opentherm Error: OpenTherm is not initialized"));
     } else if (responseStatus == OpenThermResponseStatus::INVALID) {
       Debug("Opentherm Error: Invalid response " + String(response, HEX));
     } else if (responseStatus == OpenThermResponseStatus::TIMEOUT) {
-      Debug("Opentherm Error: Response timeout");
+      Debug(F("Opentherm Error: Response timeout"));
     } else {
-      Debug("Opentherm Error: unknown error");
+      Debug(F("Opentherm Error: unknown error"));
     }
   }
 }
 
 void handleGetOutSideTemp(){
-  Debug("getOutsideTemperature()");
+  Debug(F("getOutsideTemperature()"));
   static bool outsideReadStatusKnown = false;
   bool valid = getOutsideTemperature(OT_outside_Temperature);
   if (!outsideReadStatusKnown || valid != boilerOutsideTemperatureValid) {
     if (valid) {
-      Info("Valid boiler outside temperature received");
+      Info(F("Valid boiler outside temperature received"));
     } else {
-      Info("Boiler outside temperature unavailable");
+      Info(F("Boiler outside temperature unavailable"));
     }
     outsideReadStatusKnown = true;
   }
@@ -1916,7 +1916,7 @@ void handleSetDHWSetpoint()
 void handleGetBoilerTemperature()
 {
   // Get the boiler temperature
-  Debug("ot.getBoilerTemperature()");
+  Debug(F("ot.getBoilerTemperature()"));
   boiler_Temperature = ot.getBoilerTemperature();
   boilerTemperatureValid = ot.getLastResponseStatus() == OpenThermResponseStatus::SUCCESS;
 
@@ -1931,7 +1931,7 @@ void handleGetBoilerTemperature()
 
 void handleGetDHWTemperature()
 {
-  Debug("ot.getDHWTemperature()");
+  Debug(F("ot.getDHWTemperature()"));
   // Get the DHW temperature
   dhw_Temperature = ot.getDHWTemperature();
 
@@ -1945,7 +1945,7 @@ void handleGetDHWTemperature()
 
 void handleGetReturnTemperature()
 {
-  Debug("ot.getReturnTemperature()");
+  Debug(F("ot.getReturnTemperature()"));
   // Get the return temperature
   return_Temperature = ot.getReturnTemperature();
 
@@ -1957,7 +1957,7 @@ void handleGetReturnTemperature()
 
 void handleGetPressure()
 {
-  Debug("ot.getPressure()");
+  Debug(F("ot.getPressure()"));
   // Get the pressure from OpenTherm
   pressure = ot.getPressure();
 
@@ -1969,7 +1969,7 @@ void handleGetPressure()
 
 void handleGetFlowRate()
 {
-  Debug("getDHWFlowrate()");
+  Debug(F("getDHWFlowrate()"));
   // Get the DHW flow rate from OpenTherm
   flowrate = getDHWFlowrate();
 
@@ -1985,7 +1985,7 @@ void handleGetFlowRate()
 
 void handleGetFaultCode()
 {
-  Debug("ot.getFault()");
+  Debug(F("ot.getFault()"));
   // Get the fault code from OpenTherm
   FaultCode = ot.getFault();
 
@@ -1997,7 +1997,7 @@ void handleGetFaultCode()
 
 void handleGetThermostatTemperature()
 {
-  Debug("getThermostatTemperature()");
+  Debug(F("getThermostatTemperature()"));
   // Get the thermostat temperature from the DS18B20 sensor
   sensors.requestTemperatures(); // Send the command to get temperature readings 
   currentTemperature = sensors.getTempCByIndex(0);
@@ -2007,9 +2007,9 @@ void handleGetThermostatTemperature()
   static bool previousSensorValid = false;
   if (!sensorStatusKnown || localTemperatureValid != previousSensorValid) {
     if (localTemperatureValid) {
-      Info("Local thermostat temperature sensor became available");
+      Info(F("Local thermostat temperature sensor became available"));
     } else {
-      Error("Local thermostat temperature sensor became unavailable");
+      Error(F("Local thermostat temperature sensor became unavailable"));
     }
     sensorStatusKnown = true;
   }
@@ -2078,7 +2078,7 @@ bool HandleClimateMode(const char* mode)
 {
   bool CommandSucceeded=true;
   if (String(mode).equals(String(climate_Mode))) {
-    Debug("Climate mode unchanged, ignoring command");
+    Debug(F("Climate mode unchanged, ignoring command"));
   } else {
     // Init PID calculater
     InitPID();
@@ -2092,7 +2092,7 @@ bool HandleClimateMode(const char* mode)
       }
       DelayedSaveConfig();
     } else {
-      Error("Unknown payload for Climate mode command");
+      Error(F("Unknown payload for Climate mode command"));
       // sendback current mode to requester, so trick program into making it think it has to communicate
       mqtt_climate_Mode="abcd"; // random value, so the program thinks it is changed next time it wants to communicate
       CommandSucceeded=false;
@@ -2152,13 +2152,13 @@ bool HandleDHWMode(const char* mode)
   if (String(mode).equals("off")) {
     bool changed = enableHotWater;
     enableHotWater=false;
-    if (changed) Info("Domestic hot water disabled");
+    if (changed) Info(F("Domestic hot water disabled"));
   } else if (String(mode).equals("heat")) {
     bool changed = !enableHotWater;
     enableHotWater=true;
-    if (changed) Info("Domestic hot water enabled");
+    if (changed) Info(F("Domestic hot water enabled"));
   } else {
-    Error("Unknown payload for dhw setpoint mode command");
+    Error(F("Unknown payload for dhw setpoint mode command"));
     // sendback current mode to requester, so trick program into making it think it has to communicate
     if (enableHotWater) {
       mqtt_enable_HotWater=false;
@@ -2189,7 +2189,7 @@ bool HandleSwitch(bool *Switch, bool *mqtt_switch, const char* mode)
   } else if (String(mode).equals("OFF")) {
     *Switch=false;
   } else {
-    Error("unknown state for enabletoggle");
+    Error(F("unknown state for enabletoggle"));
     // make sure we communicate back the current status
     if (*Switch) {
       *mqtt_switch=false;
@@ -2276,7 +2276,7 @@ int getIdxFromPayload(const char* payload) {
     return doc["idx"].as<int>();
   }
   
-  Error("No valid idx found in payload");
+  Error(F("No valid idx found in payload"));
   return -1; // Return -1 if idx is not found or not an integer
 }
 
@@ -2311,7 +2311,7 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   // Keep the payload copy on the heap to spare the small ESP8266 stack
   std::unique_ptr<char[]> payloadBuffer(new (std::nothrow) char[copyLen + 1]);
   if (!payloadBuffer) {
-    Error("MQTT payload dropped: out of memory");
+    Error(F("MQTT payload dropped: out of memory"));
     return;
   }
   char* payloadstr = payloadBuffer.get();
@@ -2441,7 +2441,7 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   } else if (topicstr.equals(host+"/button/"+String(Reset_Device_Name)+"/set")) {
     if (value.equals("PRESS")) {
       if (millis() - resetButtonSubscribeTime < 5000) {
-        Info("Ignoring possible retained reset button press message");
+        Info(F("Ignoring possible retained reset button press message"));
       } else {
         handleReset();
         CommandSucceeded = true;
@@ -2467,18 +2467,18 @@ void reconnect()
 {
   if (usemqtt) {
     if (WiFi.status() != WL_CONNECTED) {
-      Error("WiFi not connected, can't connect to MQTT broker");
+      Error(F("WiFi not connected, can't connect to MQTT broker"));
       return;
     }
     if (!mqttConnected()) {
-      Debug("Attempting MQTT connection...");
+      Debug(F("Attempting MQTT connection..."));
       bool mqttconnected = mqttConnect(mqttserver.c_str(), mqttport);
       if (mqttconnected) {
         if (!firstPublishDone) {
           sensorIndex = 0; // Reset sensor index for discovery (only on first connect)
           PublishAllMQTTSensors();
         }
-        Info("Succesfully (re)connected, starting operations");
+        Info(F("Succesfully (re)connected, starting operations"));
         if (mqtttemptopic.toInt()>0 or mqttoutsidetemptopic.toInt()>0) { // apparently it is a domoticz idx. So listen to domoticz/out
           SubScribeToDomoticz();
         }  
@@ -2902,7 +2902,7 @@ bool PublishAllMQTTSensors()
 {
   isPublishingAllSensors = true;
   if (sensorIndex == 0) {
-    Info("Start publishing MQTT sensors and values");
+    Info(F("Start publishing MQTT sensors and values"));
   }
   using PublishStep = void (*)();
   static const PublishStep steps[] = {
@@ -3109,7 +3109,7 @@ bool PublishAllMQTTSensors()
   }
 
   sensorIndex = 0;
-  Info("MQTT sensor publishing completed; all values sent");
+  Info(F("MQTT sensor publishing completed; all values sent"));
   isPublishingAllSensors = false;
   firstPublishDone = true;
   return true;
@@ -3161,20 +3161,20 @@ void connectWifiOrStartAP()
   Error("WiFi connection timed out (status " + String((int)WiFi.status()) +
         "), starting open hotspot");
   if (!WiFi.mode(WIFI_AP_STA) || !WiFi.softAP("domesphelper")) {
-    Error("Failed to start WiFi hotspot");
+    Error(F("Failed to start WiFi hotspot"));
     return;
   }
   previousWifiAutoReconnect = WiFi.getAutoReconnect();
   if (!WiFi.setAutoReconnect(false)) {
-    Error("Failed to disable automatic WiFi reconnect while hotspot is active");
+    Error(F("Failed to disable automatic WiFi reconnect while hotspot is active"));
   }
   apWifiRetryInProgress = !WiFi.disconnect(false, false);
   if (apWifiRetryInProgress) {
-    Error("Failed to stop the initial WiFi connection attempt");
+    Error(F("Failed to stop the initial WiFi connection attempt"));
   }
   dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
   if (!dnsServer.start(53, "*", WiFi.softAPIP())) {
-    Error("Failed to start captive portal DNS");
+    Error(F("Failed to start captive portal DNS"));
   }
   apMode = true;
   lastWifiRetryMillis = millis();
@@ -3190,10 +3190,10 @@ void setup()
 
   //read configuration from FS json
   if (LittleFS.begin()) {
-    Debug("mounted file system");
+    Debug(F("mounted file system"));
     readConfig();
   } else {
-    Error("failed to mount FS");
+    Error(F("failed to mount FS"));
   }
   //end read
   Info("\nDomEspHelper, compile date " + String(compile_date));
@@ -3206,7 +3206,7 @@ void setup()
   timeClient.begin();
 
   if (MDNS.begin(host.c_str())) {
-    Info("MDNS responder started");
+    Info(F("MDNS responder started"));
   }
   // Log IP adress
   Info("IP address: " + WiFi.localIP().toString());
@@ -3248,15 +3248,15 @@ void setup()
 
   ArduinoOTA.onStart([]() {
     if (ArduinoOTA.getCommand() == U_FLASH) {
-      Info("OTA: Start updating sketch...");
+      Info(F("OTA: Start updating sketch..."));
     } else { // U_FS
-      Info("OTA: Start updating filesystem...");
+      Info(F("OTA: Start updating filesystem..."));
     }
     OTAUpdateInProgress=true;
   });
 
   ArduinoOTA.onEnd([]() {
-    Info("OTA Completed, restarting");
+    Info(F("OTA Completed, restarting"));
     OTAUpdateInProgress=false;
   });
 
@@ -3279,15 +3279,15 @@ void setup()
   ArduinoOTA.onError([](ota_error_t error) {
     Error("OTA: Error["+String(error)+"]:");
     if (error == OTA_AUTH_ERROR) {
-      Error("OTA: Auth Failed");
+      Error(F("OTA: Auth Failed"));
     } else if (error == OTA_BEGIN_ERROR) {
-      Error("OTA: Begin Failed");
+      Error(F("OTA: Begin Failed"));
     } else if (error == OTA_CONNECT_ERROR) {
-      Error("OTA: Connect Failed");
+      Error(F("OTA: Connect Failed"));
     } else if (error == OTA_RECEIVE_ERROR) {
-      Error("OTA: Receive Failed");
+      Error(F("OTA: Receive Failed"));
     } else if (error == OTA_END_ERROR) {
-      Error("OTA: End Failed");
+      Error(F("OTA: End Failed"));
     }
     OTAUpdateInProgress=false;
   });
@@ -3296,7 +3296,7 @@ void setup()
   
   //Start the server
   server.begin();   
-  Info("Opentherm Helper is waiting for commands");
+  Info(F("Opentherm Helper is waiting for commands"));
 
   // Enable watchdog timer (5 minutes timeout)
   ESP.wdtEnable(300000); // 5 minutes in milliseconds
@@ -3317,12 +3317,12 @@ void setup()
 // Loop Code
 void loop()
 {
-  Debug("starting loop");
+  Debug(F("starting loop"));
 
   // Check WiFi connection status and log changes
   if (WiFi.status() != WL_CONNECTED) {
     if (!wifiConnectionLostLogged) {
-      Error("WiFi connection lost");
+      Error(F("WiFi connection lost"));
       wifiConnectionLostLogged = true;
     }
   } else {
@@ -3345,7 +3345,7 @@ void loop()
     unsigned long updateDuration = millis() - startTime;
     Debug("timeClient.update() took " + String(updateDuration) + " milliseconds");
   } else {
-    Debug("WiFi not connected, skipping timeClient.update()");
+    Debug(F("WiFi not connected, skipping timeClient.update()"));
   }
   
   // handle OTA
@@ -3355,7 +3355,7 @@ void loop()
     unsigned long handleDuration = millis() - startTime;
     Debug("ArduinoOTA.handle() took " + String(handleDuration) + " milliseconds");
   } else {
-    Debug("WiFi not connected, skipping ArduinoOTA.handle()");
+    Debug(F("WiFi not connected, skipping ArduinoOTA.handle()"));
   }
 
   // update Uptime
@@ -3381,7 +3381,7 @@ void loop()
       if (WiFi.status() == WL_CONNECTED) {
         if (!mqttConnected()) {
           if (!mqttConnectionLostLogged) {
-            Error("MQTT connection lost");
+            Error(F("MQTT connection lost"));
             mqttConnectionLostLogged = true;
           }
           // We are no connected, so try to reconnect
@@ -3413,7 +3413,7 @@ void loop()
         Debug("MDNS.update() took " + String(mdnsDuration) + " milliseconds");
       } else {
         // WiFi niet verbonden, sla netwerkacties over
-        Debug("WiFi not connected, skipping heartbeat network operations");
+        Debug(F("WiFi not connected, skipping heartbeat network operations"));
       }
     }
 
@@ -3510,11 +3510,11 @@ void loop()
           dnsServer.stop();
           apMode = false;
           if (!WiFi.setAutoReconnect(previousWifiAutoReconnect)) {
-            Error("Failed to restore automatic WiFi reconnect");
+            Error(F("Failed to restore automatic WiFi reconnect"));
           }
-          Info("WiFi connected, hotspot stopped");
+          Info(F("WiFi connected, hotspot stopped"));
         } else {
-          Error("Failed to stop WiFi hotspot");
+          Error(F("Failed to stop WiFi hotspot"));
         }
       } else {
         dnsServer.processNextRequest();
@@ -3524,17 +3524,17 @@ void loop()
           if (apWifiRetryInProgress) {
             if (WiFi.disconnect(false, false)) {
               apWifiRetryInProgress = false;
-              Debug("WiFi retry paused while hotspot is in use");
+              Debug(F("WiFi retry paused while hotspot is in use"));
             } else {
-              Error("Failed to pause WiFi retry while hotspot is in use");
+              Error(F("Failed to pause WiFi retry while hotspot is in use"));
             }
           }
         } else if (apWifiRetryInProgress && millis() - lastWifiRetryMillis >= WIFI_CONNECT_TIMEOUT_MS) {
           if (WiFi.disconnect(false, false)) {
             apWifiRetryInProgress = false;
-            Error("WiFi retry timed out");
+            Error(F("WiFi retry timed out"));
           } else {
-            Error("Failed to stop timed-out WiFi retry");
+            Error(F("Failed to stop timed-out WiFi retry"));
           }
         } else if (!apWifiRetryInProgress && millis() - lastWifiRetryMillis >= WIFI_RETRY_INTERVAL_MS) {
           lastWifiRetryMillis = millis();
@@ -3551,7 +3551,7 @@ void loop()
             apWifiRetryInProgress = true;
             WiFi.begin();
           } else {
-            Debug("WiFi retry skipped: no credentials available");
+            Debug(F("WiFi retry skipped: no credentials available"));
           }
         }
       }
@@ -3570,7 +3570,7 @@ void loop()
       unsigned long pollDuration = millis() - startTime;
       Debug("client.poll() took " + String(pollDuration) + " milliseconds");
     } else {
-      Debug("WiFi not connected, skipping client.poll()");
+      Debug(F("WiFi not connected, skipping client.poll()"));
     }
 
   }
