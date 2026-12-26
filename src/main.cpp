@@ -66,6 +66,22 @@ void mqttPoll() {
 }
 
 bool mqttPublish(const char* topic, const char* payload, bool retained) {
+  const size_t required = MQTT_MAX_HEADER_SIZE + 2 + strlen(topic) + strlen(payload);
+  const size_t capacity = client.getBufferSize();
+  if (required > capacity) {
+    static bool reporting = false;
+    if (reporting) {
+      Serial.println(F("MQTT error log exceeds buffer"));
+      return false;
+    }
+    reporting = true;
+    char message[160];
+    snprintf(message, sizeof(message), "MQTT packet too large: %u > %u bytes; topic: %.70s",
+             static_cast<unsigned>(required), static_cast<unsigned>(capacity), topic);
+    Error(message);
+    reporting = false;
+    return false;
+  }
   return client.publish(topic, payload, retained);
 }
 
@@ -86,7 +102,10 @@ String mqttWillTopic() {
 
 bool mqttConnect(const char* server, int port) {
   client.setServer(server, port);
-  client.setBufferSize(2048); // For longer discoverymessages
+  if (!client.setBufferSize(1024)) {
+    Error(F("Failed to allocate MQTT buffer"));
+    return false;
+  }
   String willTopic = mqttWillTopic();
   bool connected;
   if (usemqttauthentication) {
@@ -2508,7 +2527,9 @@ void publishMQTTDiscoveryConfig(const char* component_type, const char* uniquena
   json["unique_id"] = host + "_" + String(uniquename);
   json["availability_topic"] = mqttWillTopic();
   addDeviceToJson(&json);
-  mqttPublishJson(discoveryTopic, json, mqttpersistence);
+  if (!mqttPublishJson(discoveryTopic, json, mqttpersistence)) {
+    Error(String(F("Failed to publish MQTT discovery: ")) + discoveryTopic);
+  }
 }
 
 void PublishMQTTSwitch(const char* uniquename)

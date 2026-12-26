@@ -51,6 +51,8 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - Detailed logging for WiFi/MQTT connections, PID values, and sensor publishing.
 - PubSubClient uses its default 15-second keep-alive interval.
 - Subscriptions to temperature topics happen first during discovery.
+- The MQTT packet buffer is 1,024 bytes, including the topic and protocol overhead. PubSubClient discards larger incoming packets without reporting them; keep external temperature and command messages within this limit.
+- Oversized outgoing MQTT packets and failed discovery publishes are logged.
 
 ### Frost Protection
 - When thermostat mode is off or in holiday mode, heating activates if room temperature drops below the Frost Protection Setpoint.
