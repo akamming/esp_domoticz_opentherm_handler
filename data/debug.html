@@ -21,7 +21,12 @@
     </header>
     <section class="settings-card">
         <div class="card-eyebrow">Monitoring</div>
-        <h2>Live log</h2>
+        <div class="copy-heading">
+            <h2>Live log</h2>
+            <button class="settings-button copy-button" type="button" data-copy-target="logDisplay" aria-label="Copy log" title="Copy log" disabled>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            </button>
+        </div>
         <p class="card-description">Updates every second; long messages are truncated.</p>
         <div class="debug-toolbar">
         <label class="check-row"><input type="checkbox" id="logInfo" disabled onchange="changeLogLevel('info', this.checked)">Info</label>
@@ -34,26 +39,45 @@
         <button class="settings-button" type="button" onclick="clearLog()">Clear log</button>
         </div>
         <p id="logStatus" class="debug-status" role="status">Loading log...</p>
-        <div id="logDisplay" class="json-display log-display"></div>
+        <div id="logDisplay" class="json-display log-display copyable-display" role="button" tabindex="0" aria-label="Copy log" aria-disabled="true"></div>
+        <p class="copy-status" role="status" aria-live="polite"></p>
     </section>
     <div class="debug-grid">
     <section class="settings-card">
         <div class="card-eyebrow">Device</div>
-        <h2>Info</h2>
+        <div class="copy-heading">
+            <h2>Info</h2>
+            <button class="settings-button copy-button" type="button" data-copy-target="infoDisplay" aria-label="Copy Info JSON" title="Copy Info JSON" disabled>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            </button>
+        </div>
         <p class="card-description">Updates every 5 seconds.</p>
-        <div id="infoDisplay" class="json-display">Loading info...</div>
+        <div id="infoDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Info JSON" aria-disabled="true">Loading info...</div>
+        <p class="copy-status" role="status" aria-live="polite"></p>
     </section>
     <section class="settings-card">
         <div class="card-eyebrow">Measurements</div>
-        <h2>Sensors</h2>
+        <div class="copy-heading">
+            <h2>Sensors</h2>
+            <button class="settings-button copy-button" type="button" data-copy-target="sensorsDisplay" aria-label="Copy Sensors JSON" title="Copy Sensors JSON" disabled>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            </button>
+        </div>
         <p class="card-description">Updates every 5 seconds.</p>
-        <div id="sensorsDisplay" class="json-display">Loading sensors...</div>
+        <div id="sensorsDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Sensors JSON" aria-disabled="true">Loading sensors...</div>
+        <p class="copy-status" role="status" aria-live="polite"></p>
     </section>
     <section class="settings-card">
         <div class="card-eyebrow">Settings</div>
-        <h2>Config</h2>
+        <div class="copy-heading">
+            <h2>Config</h2>
+            <button class="settings-button copy-button" type="button" data-copy-target="configDisplay" aria-label="Copy Config JSON" title="Copy Config JSON" disabled>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            </button>
+        </div>
         <p class="card-description">Loaded once.</p>
-        <div id="configDisplay" class="json-display">Loading config...</div>
+        <div id="configDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Config JSON" aria-disabled="true">Loading config...</div>
+        <p class="copy-status" role="status" aria-live="polite"></p>
     </section>
     </div>
     </main>
@@ -68,6 +92,73 @@
         let logPollGeneration = 0;
         let logPollTimer = null;
         let logRequestController = null;
+        let copyRevision = 0;
+
+        function setCopyAvailable(display, available) {
+            display.dataset.loaded = String(available);
+            display.setAttribute('aria-disabled', String(!available));
+            document.querySelector('[data-copy-target="' + display.id + '"]').disabled = !available;
+        }
+
+        function setJsonData(id, data) {
+            const display = document.getElementById(id);
+            display.textContent = JSON.stringify(data, null, 2);
+            setCopyAvailable(display, true);
+        }
+
+        async function copyContent(display) {
+            const revision = ++copyRevision;
+            document.querySelectorAll('.copy-status').forEach(function (status) {
+                status.textContent = '';
+            });
+            const status = display.parentElement.querySelector('.copy-status');
+            if (display.dataset.loaded !== 'true') {
+                status.textContent = t(display.id === 'logDisplay' ? 'Log is empty.' : 'JSON data is not available yet.');
+                return;
+            }
+            try {
+                if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(display.textContent);
+                } else {
+                    const previousFocus = document.activeElement;
+                    const input = document.createElement('textarea');
+                    input.value = display.textContent;
+                    input.setAttribute('readonly', '');
+                    input.style.cssText = 'position:fixed;left:-9999px;top:0';
+                    document.body.appendChild(input);
+                    try {
+                        input.focus();
+                        input.select();
+                        input.setSelectionRange(0, input.value.length);
+                        if (!document.execCommand('copy')) throw new Error('Copy command failed');
+                    } finally {
+                        input.remove();
+                        if (previousFocus && previousFocus !== document.body && previousFocus.isConnected) {
+                            previousFocus.focus({ preventScroll: true });
+                        }
+                    }
+                }
+                if (revision === copyRevision) status.textContent = t('Copied to clipboard.');
+            } catch (error) {
+                console.error('Could not copy content:', error);
+                if (revision === copyRevision) status.textContent = t('Could not copy to clipboard.');
+            }
+        }
+
+        document.querySelectorAll('.copy-button').forEach(function (button) {
+            button.addEventListener('click', function () {
+                copyContent(document.getElementById(button.dataset.copyTarget));
+            });
+        });
+        document.querySelectorAll('.copyable-display').forEach(function (display) {
+            display.addEventListener('click', function () { copyContent(display); });
+            display.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    copyContent(display);
+                }
+            });
+        });
 
         async function fetchWithTimeout(url, options, controller = new AbortController()) {
             const timeout = setTimeout(() => controller.abort(), 10000);
@@ -80,7 +171,10 @@
         }
 
         function clearLog() {
-            document.getElementById("logDisplay").textContent = "";
+            const display = document.getElementById("logDisplay");
+            display.textContent = "";
+            display.parentElement.querySelector('.copy-status').textContent = "";
+            setCopyAvailable(display, false);
         }
 
         function toggleLogPolling() {
@@ -146,7 +240,10 @@
                 const display = document.getElementById("logDisplay");
                 const atBottom = display.scrollHeight - display.scrollTop - display.clientHeight < 10;
                 const previousScroll = display.scrollTop;
-                if (lines.length) display.appendChild(document.createTextNode(lines.join("")));
+                if (lines.length) {
+                    display.appendChild(document.createTextNode(lines.join("")));
+                    setCopyAvailable(display, true);
+                }
                 display.scrollTop = atBottom ? display.scrollHeight : previousScroll;
                 logBoot = boot;
                 logCursor = cursor;
@@ -204,7 +301,7 @@
             xhttp.onreadystatechange = function () {
                 if (xhttp.readyState == 4 && xhttp.status == 200) {
                     const json = JSON.parse(xhttp.responseText);
-                    document.getElementById('configDisplay').textContent = JSON.stringify(json, null, 2);
+                    setJsonData('configDisplay', json);
                     configLoaded = true;
                 }
             };
@@ -217,7 +314,7 @@
             xhttp.onreadystatechange = function () {
                 if (xhttp.readyState == 4 && xhttp.status == 200) {
                     const json = JSON.parse(xhttp.responseText);
-                    document.getElementById('infoDisplay').textContent = JSON.stringify(json, null, 2);
+                    setJsonData('infoDisplay', json);
                 }
             };
             xhttp.open("GET", "http://" + location.hostname + "/info", true);
@@ -229,7 +326,7 @@
             xhttp.onreadystatechange = function () {
                 if (xhttp.readyState == 4 && xhttp.status == 200) {
                     const json = JSON.parse(xhttp.responseText);
-                    document.getElementById('sensorsDisplay').textContent = JSON.stringify(json, null, 2);
+                    setJsonData('sensorsDisplay', json);
                 }
             };
             xhttp.open("GET", "http://" + location.hostname + "/GetSensors", true);

@@ -806,6 +806,35 @@ input:checked + .slider:before {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+.copy-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.copy-button {
+    width: 38px;
+    padding: 8px;
+}
+.copy-button:disabled {
+    opacity: .5;
+    cursor: default;
+}
+.copyable-display {
+    cursor: pointer;
+}
+.copyable-display:focus-visible {
+    outline: 3px solid #aebeff;
+    outline-offset: 2px;
+}
+.settings-page .copy-status {
+    margin-top: 6px;
+    color: #526079;
+    font-size: 13px;
+}
+.copy-status:empty {
+    display: none;
+}
 .log-display {
     min-height: 8em;
     max-height: 24em;
