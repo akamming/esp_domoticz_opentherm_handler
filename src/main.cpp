@@ -547,11 +547,12 @@ void handleResetWifiCredentials() {
     server.send(500, "text/plain", "Failed to save configuration");
     return;
   }
+  // Reply first: the browser cannot be reached anymore after disconnecting
+  SendHTTP("ResetWifiCredentials","OK");
+  delay(500);
   WiFi.persistent(true);
   WiFi.disconnect(true);
   WiFi.persistent(false);
-  SendHTTP("ResetWifiCredentials","OK");
-  delay(500);
 
   Debug(F("Trigger watchdog to reset wemos"));
   wdt_disable();

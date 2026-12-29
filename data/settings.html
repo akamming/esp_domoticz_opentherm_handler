@@ -212,6 +212,14 @@
             </div>
         </div>
     </div>
+    <dialog class="action-dialog" id="actionDialog" aria-labelledby="actionDialogTitle" aria-describedby="actionDialogText">
+        <h2 id="actionDialogTitle"></h2>
+        <p id="actionDialogText"></p>
+        <div class="action-dialog-buttons">
+            <button type="button" class="settings-button" id="actionDialogCancel"></button>
+            <button type="button" class="settings-button" id="actionDialogConfirm"></button>
+        </div>
+    </dialog>
     <script>
         var wifiScanController = null;
         var configReady = false;
@@ -533,9 +541,72 @@
             return true;
         }
 
+        // A button without a label is hidden; a locked dialog cannot be dismissed with Escape
+        function showDialog(options) {
+            const dialog = document.getElementById('actionDialog');
+            const cancel = document.getElementById('actionDialogCancel');
+            const confirm = document.getElementById('actionDialogConfirm');
+            document.getElementById('actionDialogTitle').textContent = options.title;
+            document.getElementById('actionDialogText').textContent = options.text;
+            cancel.textContent = options.cancelLabel || '';
+            cancel.hidden = !options.cancelLabel;
+            confirm.textContent = options.confirmLabel || '';
+            confirm.hidden = !options.confirmLabel;
+            confirm.className = 'settings-button ' + (options.danger ? 'settings-button-danger' : 'settings-button-primary');
+            cancel.onclick = () => dialog.close();
+            confirm.onclick = () => {
+                dialog.close();
+                options.onConfirm();
+            };
+            dialog.oncancel = event => { if (options.locked) event.preventDefault(); };
+            if (!dialog.open) dialog.showModal();
+            (options.cancelLabel ? cancel : confirm).focus();
+        }
+
+        function showNotice(title, text) {
+            showDialog({ title: title, text: text, cancelLabel: t('Close') });
+        }
+
+        function showRestarting(networkHint) {
+            showDialog({
+                title: t('The device is restarting'),
+                text: t('Wait about 30 seconds and then reload this page.') + '\n\n' + networkHint,
+                confirmLabel: t('Reload page'),
+                locked: true,
+                onConfirm: () => location.reload()
+            });
+        }
+
+        function sendRestartRequest(request, body, networkHint, errorMessage) {
+            const xhttp = new XMLHttpRequest();
+            xhttp.open(request.method, request.path, true);
+            if (body) xhttp.setRequestHeader("Content-Type", "application/json");
+            xhttp.timeout = 10000;
+            xhttp.onreadystatechange = function () {
+                if (xhttp.readyState !== 4) return;
+                if (xhttp.status !== 200) {
+                    showNotice(t('Something went wrong'), errorMessage(xhttp.status));
+                } else if (xhttp.responseText === 'No config file present to remove') {
+                    showNotice(t('Nothing to restore'), t('The device already uses the default settings and was not restarted.'));
+                } else {
+                    showRestarting(networkHint);
+                }
+            };
+            showDialog({ title: t('Please wait'), text: t('Sending the request to the device...'), locked: true });
+            xhttp.send(body);
+        }
+
+        function wifiChangedHint() {
+            return t('If you changed the WiFi settings, you may have to connect to another WiFi network and open the device on a different address. If it cannot connect, it starts the hotspot “domesphelper” at 192.168.4.1.');
+        }
+
+        function hotspotHint() {
+            return t('Connect your phone or computer to the WiFi network “domesphelper” and open http://192.168.4.1 in your browser.');
+        }
+
         function saveSettings() {
             if (!configReady || document.getElementById('language').disabled) {
-                alert(t("Configuration has not loaded. Settings cannot be saved."));
+                showNotice(t('Settings not saved'), t("Configuration has not loaded. Settings cannot be saved."));
                 return;
             }
             var server = document.getElementById('mqttserver').value;
@@ -543,25 +614,13 @@
             var insideTempTopic = document.getElementById('mqttinsidetemptopic').value;
             var outsideTempTopic = document.getElementById('mqttoutsidetemptopic').value;
             if (usemqtt && !isValidIP(server)) {
-                alert(t("MQTT Server has Invalid IP Adres!"));
+                showNotice(t('Settings not saved'), t("MQTT Server has Invalid IP Adres!"));
                 return;
             }
             if (usemqtt && insideTempTopic === outsideTempTopic) {
-                alert(t("Inside Temperature Topic and Outside Temperature Topic must not be the same. Please enter different topics for each."));
+                showNotice(t('Settings not saved'), t("Inside Temperature Topic and Outside Temperature Topic must not be the same. Please enter different topics for each."));
                 return;
             }
-            var xhttp = new XMLHttpRequest();
-            xhttp.open("POST", "http://" + location.hostname + "/saveconfig", true);
-            xhttp.setRequestHeader("Content-Type", "application/json");
-            xhttp.onreadystatechange = function () {
-                if (xhttp.readyState === 4 && xhttp.status === 200) {
-                    alert(t("New Config sent, device is rebooting"));
-                } else {
-                    if (xhttp.readyState === 4) {
-                        alert(t("some error sending the config ({status})", {status: xhttp.status}));
-                    }
-                }
-            };
             var obj = new Object();
             obj.language = document.getElementById('language').value;
             obj.usemqtt = document.getElementById('mqttenabled').checked;
@@ -591,7 +650,14 @@
             obj.ReferenceRoomCompensation = +document.getElementById('ReferenceRoomCompensation').value;
             obj.BidirectionalReferenceRoomCompensation = document.getElementById('BidirectionalReferenceRoomCompensation').checked;
             var data = JSON.stringify(obj);
-            xhttp.send(data);
+            showDialog({
+                title: t('Save and restart?'),
+                text: t('The settings are saved and the device restarts. With other WiFi settings it may no longer be reachable at this address.'),
+                cancelLabel: t('Cancel'),
+                confirmLabel: t('Save and Restart'),
+                onConfirm: () => sendRestartRequest({ method: 'POST', path: '/saveconfig' }, data, wifiChangedHint(),
+                    status => t("some error sending the config ({status})", {status: status}))
+            });
         }
 
         function onThermostatChanged() {
@@ -608,48 +674,38 @@
         }
 
         function reset() {
-            var xhttp = new XMLHttpRequest();
-            xhttp.open("GET", "http://" + location.hostname + "/reset", true);
-            xhttp.onreadystatechange = function () {
-                if (xhttp.readyState === 4 && xhttp.status === 200) {
-                    alert(t("device is rebooting"));
-                    loadConfig();
-                } else {
-                    if (xhttp.readyState === 4) {
-                        alert(t("some error resetting the device ({status})", {status: xhttp.status}));
-                    }
-                }
-            };
-            xhttp.send();
+            showDialog({
+                title: t('Restart without saving?'),
+                text: t('The device restarts and unsaved changes are lost.'),
+                cancelLabel: t('Cancel'),
+                confirmLabel: t('Restart'),
+                onConfirm: () => sendRestartRequest({ method: 'GET', path: '/reset' }, null, wifiChangedHint(),
+                    status => t("some error resetting the device ({status})", {status: status}))
+            });
         }
 
         function resetWifiCredentials() {
-            var xhttp = new XMLHttpRequest();
-            xhttp.open("GET", "http://" + location.hostname + "/ResetWifiCredentials", true);
-            xhttp.onreadystatechange = function () {
-                if (xhttp.readyState === 4 && xhttp.status === 200) {
-                    alert(t("Wifi credential reset send. Device is rebooting. Connect to the device using your wifi client and enter 192.168.4.1 in your webbrowser to access the device"));
-                } else if (xhttp.readyState === 4) {
-                    alert(t("some error resetting wifi credentials ({status})", {status: xhttp.status}));
-                }
-            };
-            xhttp.send();
+            showDialog({
+                title: t('Reset WiFi credentials?'),
+                text: t('The device forgets the WiFi network and is no longer reachable at this address. You have to connect to its hotspot to set up WiFi again.'),
+                cancelLabel: t('Cancel'),
+                confirmLabel: t('Reset WiFi Credentials'),
+                danger: true,
+                onConfirm: () => sendRestartRequest({ method: 'GET', path: '/ResetWifiCredentials' }, null, hotspotHint(),
+                    status => t("some error resetting wifi credentials ({status})", {status: status}))
+            });
         }
 
         function factoryReset() {
-            var xhttp = new XMLHttpRequest();
-            xhttp.open("GET", "http://" + location.hostname + "/removeconfig", true);
-            xhttp.onreadystatechange = function () {
-                if (xhttp.readyState === 4 && xhttp.status === 200) {
-                    alert(t("Config removed, device is rebooting"));
-                    loadConfig();
-                } else {
-                    if (xhttp.readyState === 4) {
-                        alert(t("some error removing the config ({status})", {status: xhttp.status}));
-                    }
-                }
-            };
-            xhttp.send();
+            showDialog({
+                title: t('Restore default settings?'),
+                text: t('All settings, including WiFi and MQTT, are removed and cannot be recovered. The device is no longer reachable at this address. You have to connect to its hotspot to set up WiFi again.'),
+                cancelLabel: t('Cancel'),
+                confirmLabel: t('Restore Default Settings'),
+                danger: true,
+                onConfirm: () => sendRestartRequest({ method: 'GET', path: '/removeconfig' }, null, hotspotHint(),
+                    status => t("some error removing the config ({status})", {status: status}))
+            });
         }
 
         function getCurvatureStringFromInt(i) {
