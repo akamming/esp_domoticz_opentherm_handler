@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="index.css">
     <script src="i18n.js"></script>
     <script src="tooltip.js"></script>
+    <script src="polling.js"></script>
     <script src="navigation.js" defer></script>
 </head>
 <body class="settings-page debug-page" onload="loadDebugData();">
@@ -262,7 +263,7 @@
             } finally {
                 if (logRequestController === controller) logRequestController = null;
                 if (!logPaused && generation === logPollGeneration) {
-                    logPollTimer = setTimeout(refreshLogs, 1000);
+                    logPollTimer = schedulePoll(refreshLogs, 1000);
                 }
             }
         }
@@ -338,7 +339,7 @@
             loadConfig();
             loadInfo();
             loadSensors();
-            setTimeout(loadDebugData, 5000);
+            schedulePoll(loadDebugData, 5000);
         }
         refreshLogs();
     </script>

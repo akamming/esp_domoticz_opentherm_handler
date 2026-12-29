@@ -10,6 +10,7 @@
     <script src="wifi.js"></script>
     <script src="fault.js"></script>
     <script src="tooltip.js"></script>
+    <script src="polling.js"></script>
     <script src="navigation.js" defer></script>
 </head>
 <body class="settings-page thermostat-page" onload="loadThermostat();">
@@ -331,7 +332,7 @@
             xhttp.open("GET", "http://" + location.hostname + "/GetSensors", true);
             xhttp.timeout = 4000;
             xhttp.send();
-            setTimeout(loadThermostat, 5000);
+            schedulePoll(loadThermostat, 5000);
         }
         function onThermostatChanged() {
             var xhttp = new XMLHttpRequest();

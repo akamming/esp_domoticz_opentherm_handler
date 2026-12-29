@@ -10,6 +10,7 @@
     <script src="wifi.js"></script>
     <script src="fault.js"></script>
     <script src="tooltip.js"></script>
+    <script src="polling.js"></script>
     <script src="navigation.js" defer></script>
 </head>
 <body class="settings-page" onload="loadSettings();">
@@ -497,7 +498,7 @@
             xhttp.open("GET", "http://" + location.hostname + "/GetSensors", true);
             xhttp.timeout = 4000;
             xhttp.send();
-            setTimeout(loadSensors, 5000);
+            schedulePoll(loadSensors, 5000);
         }
 
         function loadConfig() {
