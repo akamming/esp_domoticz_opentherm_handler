@@ -515,6 +515,8 @@ input:checked + .slider:before {
     width: 100%;
     min-width: 0;
     height: 38px;
+    /* keeps inputs in a row level when one label wraps */
+    margin-top: auto;
     padding: 8px 10px;
     border: 1px solid #cfd7e5;
     border-radius: 7px;
