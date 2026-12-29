@@ -8,17 +8,23 @@
     <link rel="stylesheet" href="index.css">
     <script src="i18n.js"></script>
     <script src="wifi.js"></script>
+    <script src="fault.js"></script>
+    <script src="tooltip.js"></script>
     <script src="navigation.js" defer></script>
 </head>
 <body class="settings-page thermostat-page" onload="loadThermostat();">
     <main class="settings-shell">
+    <div class="fault-banner" id="faultBanner" role="alert" hidden>
+        <strong id="faultBannerTitle"></strong>
+        <span id="faultBannerText"></span>
+    </div>
     <header class="settings-header">
         <div>
             <h1>Thermostat</h1>
             <p class="settings-subtitle">Monitor and adjust your home temperature.</p>
         </div>
         <div class="header-actions">
-            <span class="mqtt-status" role="status" id="wifiStatus" title="WiFi status unavailable">
+            <span class="mqtt-status" role="status" id="wifiStatus" data-tip="WiFi status unavailable">
                 <span class="wifi-signal" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
                 <span class="wifi-status-text">WiFi status unavailable</span>
             </span>
@@ -31,43 +37,49 @@
         <p class="card-description">Set your preferred temperature and mode.</p>
         <div class="thermo-flex">
             <div class="thermo-controls">
-                <div class="thermo-canvas-wrap">
+                <div class="boiler-indicators" role="group" aria-label="Boiler status">
+                    <div class="boiler-indicator is-unknown" id="flameStatus" role="img" aria-label="Burner: unavailable" data-tip="Lit while the burner flame is burning">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4-2 5-2 8-1-1-2-2-2-4-3 3-4 5-4 8a8 8 0 0 0 16 0c0-4-3-7-5-9 0 3-1 4-3 5 1-3 0-5 0-8Z"/><path d="M12 20c-2 0-3-1-3-3s2-3 3-5c0 2 3 3 3 5s-1 3-3 3Z"/></svg>
+                    </div>
+                    <div class="boiler-indicator is-unknown" id="heatingStatus" role="img" aria-label="Heating: unavailable" data-tip="Lit while central heating is active">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 6v12M12 6v12M17 6v12M5 18v2M19 18v2"/></svg>
+                    </div>
+                    <div class="boiler-indicator is-unknown" id="hotWaterStatus" role="img" aria-label="Hot water: unavailable" data-tip="Lit while the boiler is heating tap water">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2S5 10 5 15a7 7 0 0 0 14 0c0-5-7-13-7-13Z"/><path d="M8 15a4 4 0 0 0 4 4"/></svg>
+                    </div>
+                </div>
+                <div class="thermo-canvas-wrap" data-tip="Drag along the ring to set the desired temperature. The orange mark shows the actual temperature.">
                     <canvas id="setpointRing" width="220" height="220" class="thermo-canvas"></canvas>
                     <span id="label0" class="thermo-label0">0°C</span>
                     <span id="label30" class="thermo-label30">30°C</span>
                 </div>
-                <div class="boiler-status-panel">
-                    <div class="boiler-indicators" aria-label="Boiler status">
-                        <div class="boiler-indicator is-unknown" id="flameStatus" role="img" aria-label="Burner: unavailable">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4-2 5-2 8-1-1-2-2-2-4-3 3-4 5-4 8a8 8 0 0 0 16 0c0-4-3-7-5-9 0 3-1 4-3 5 1-3 0-5 0-8Z"/><path d="M12 20c-2 0-3-1-3-3s2-3 3-5c0 2 3 3 3 5s-1 3-3 3Z"/></svg>
-                        </div>
-                        <div class="boiler-indicator is-unknown" id="heatingStatus" role="img" aria-label="Heating: unavailable">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 6v12M12 6v12M17 6v12M5 18v2M19 18v2"/></svg>
-                        </div>
-                        <div class="boiler-indicator is-unknown" id="hotWaterStatus" role="img" aria-label="Hot water: unavailable">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2S5 10 5 15a7 7 0 0 0 14 0c0-5-7-13-7-13Z"/><path d="M8 15a4 4 0 0 0 4 4"/></svg>
-                        </div>
-                    </div>
-                    <div class="modulation-gauge" id="modulationGauge" role="meter" aria-label="Burner modulation" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Unavailable">
+                <div class="boiler-indicators">
+                    <div class="modulation-gauge" id="modulationGauge" role="meter" aria-label="Burner modulation" aria-valuemin="0" aria-valuemax="100" aria-valuetext="Unavailable" data-tip="Current burner power as a percentage of its modulation range">
                         <svg viewBox="0 0 120 68" aria-hidden="true">
                             <path class="gauge-track" d="M16 58a44 44 0 0 1 88 0"/>
                             <path class="gauge-accent" d="M16 58a44 44 0 0 1 88 0"/>
                             <g id="modulationNeedle" class="gauge-needle" transform="rotate(-90 60 58)"><path d="M60 58V22"/><circle cx="60" cy="58" r="4"/></g>
                         </svg>
                     </div>
+                    <div class="boiler-indicator is-unknown" id="faultStatus" role="img" aria-label="Fault: unavailable" data-tip="Red when the boiler reports a fault">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20Z"/><path d="M12 9v5M12 17v.5"/></svg>
+                    </div>
+                    <div class="boiler-indicator is-unknown" id="diagnosticStatus" role="img" aria-label="Diagnostic: unavailable" data-tip="Lit when the boiler reports a diagnostic event">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.3 5.3L3 18l3 3 6.4-6.4a4 4 0 0 0 5.3-5.3L15 12l-3-3Z"/></svg>
+                    </div>
                 </div>
             </div>
-            <input type="range" id="climateSetpoint" min="0" max="30" step="0.5" class="thermo-setpoint" aria-label="Temperature setpoint (°C)" onchange="onThermostatChanged();drawSetpointRing();">
+            <input type="range" id="climateSetpoint" min="0" max="30" step="0.5" class="thermo-setpoint" aria-label="Temperature setpoint (°C)" onchange="onThermostatChanged();drawSetpointRing();" data-tip="Set the desired temperature in steps of 0.5 °C">
             <div class="thermo-info">
-                <div class="temperature-reading"><span>Actual temperature</span><strong><span id="mqtttemperatureLabel">--</span> °C</strong></div>
-                <div class="temperature-reading"><span>Outside temperature</span><strong><span id="otoutsidetemperatureLabel">--</span> °C</strong></div>
-                <div class="temperature-reading"><span>Heating setpoint</span><strong><span id="boilerSetpointLabel">--</span> °C</strong></div>
-                <div class="temperature-reading"><span>Boiler temperature</span><strong><span id="boilerTemperatureLabel">--</span> °C</strong></div>
+                <div class="temperature-reading" data-tip="Measured indoor temperature"><span>Actual temperature</span><strong><span id="mqtttemperatureLabel">--</span> °C</strong></div>
+                <div class="temperature-reading" data-tip="Temperature from the outside sensor of the boiler"><span>Outside temperature</span><strong><span id="otoutsidetemperatureLabel">--</span> °C</strong></div>
+                <div class="temperature-reading" data-tip="Water temperature the boiler is asked to reach"><span>Heating setpoint</span><strong><span id="boilerSetpointLabel">--</span> °C</strong></div>
+                <div class="temperature-reading" data-tip="Current temperature of the boiler water"><span>Boiler temperature</span><strong><span id="boilerTemperatureLabel">--</span> °C</strong></div>
             </div>
             <p id="errorMessage" class="thermo-error" role="status"></p>
         </div>
         <div class="field-grid">
-        <label class="field field-wide">Mode <select name="climateMode" id="climateMode" onchange="onThermostatChanged()">
+        <label class="field field-wide" data-tip="Choose off, heating, cooling or automatic control">Mode <select name="climateMode" id="climateMode" onchange="onThermostatChanged()">
                 <option value="off">Off</option>
                 <option value="heat">Heating</option>
                 <option value="cool">Cooling</option>
@@ -75,9 +87,9 @@
             </select></label>
         </div>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">Weather dependent mode</label>
-            <label class="check-row"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
-            <label class="check-row"><input type="checkbox" name="FrostProtectionActive" id="FrostProtectionActive" disabled>Frost protection active</label>
+            <label class="check-row" data-tip="Base the boiler temperature on the outside temperature"><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">Weather dependent mode</label>
+            <label class="check-row" data-tip="Turns climate control off while you are away; frost protection stays active"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
+            <label class="check-row" data-tip="Checked while the system heats to protect against freezing"><input type="checkbox" name="FrostProtectionActive" id="FrostProtectionActive" disabled>Frost protection active</label>
         </div>
     </section>
     </main>
@@ -206,23 +218,33 @@
         }
         function updateBoilerStatus(json) {
             const connected = json && json.OpenThermStatus === 'OK';
+            const fault = readFault(json);
             [
-                ['flameStatus', 'Burner', 'Flame'],
-                ['heatingStatus', 'Heating', 'CentralHeating'],
-                ['hotWaterStatus', 'Hot water', 'HotWater']
-            ].forEach(function ([id, label, key]) {
+                ['flameStatus', 'Burner', 'Flame', 'Lit while the burner flame is burning'],
+                ['heatingStatus', 'Heating', 'CentralHeating', 'Lit while central heating is active'],
+                ['hotWaterStatus', 'Hot water', 'HotWater', 'Lit while the boiler is heating tap water'],
+                ['faultStatus', 'Fault', 'Fault', 'Red when the boiler reports a fault'],
+                ['diagnosticStatus', 'Diagnostic', 'Diagnostic', 'Lit when the boiler reports a diagnostic event']
+            ].forEach(function ([id, label, key, explanation]) {
                 const indicator = document.getElementById(id);
                 const known = connected && typeof json[key] === 'boolean';
                 const active = known && json[key];
+                const state = t(label) + ': ' + t(known ? (active ? 'on' : 'off') : 'unavailable');
+                const details = id === 'faultStatus' && fault ? fault.descriptions : [];
                 indicator.classList.toggle('is-active', active);
                 indicator.classList.toggle('is-unknown', !known);
-                indicator.setAttribute('aria-label', t(label) + ': ' + t(known ? (active ? 'on' : 'off') : 'unavailable'));
+                indicator.setAttribute('aria-label', state);
+                indicator.dataset.tip = [state, t(explanation)].concat(details).join('\n');
             });
+            updateFaultBanner(fault);
 
             const gauge = document.getElementById('modulationGauge');
             const value = connected && json.ModulationValid === true && typeof json.Modulation === 'number' && Number.isFinite(json.Modulation)
                 ? Math.max(0, Math.min(100, json.Modulation)) : null;
             gauge.classList.toggle('is-available', value !== null);
+            gauge.classList.toggle('is-active', value > 0);
+            gauge.dataset.tip = t('Burner modulation') + ': ' + (value === null ? t('unavailable') : Math.round(value) + '%') +
+                '\n' + t('Current burner power as a percentage of its modulation range');
             document.getElementById('modulationNeedle').setAttribute('transform', 'rotate(' + (value === null ? -90 : -90 + value * 1.8) + ' 60 58)');
             if (value === null) {
                 gauge.removeAttribute('aria-valuenow');
@@ -236,6 +258,18 @@
             document.getElementById('boilerTemperatureLabel').textContent =
                 connected && json.BoilerTemperatureValid === true && typeof json.BoilerTemperature === 'number' && Number.isFinite(json.BoilerTemperature)
                     ? json.BoilerTemperature.toFixed(1) : '--';
+        }
+        function updateFaultBanner(fault) {
+            const banner = document.getElementById('faultBanner');
+            const active = !!fault && fault.code !== 0;
+            const title = active ? t('Warning: the boiler reports fault code {code}', { code: fault.code }) : '';
+            const text = active ? fault.descriptions.join(', ') : '';
+            const titleElement = document.getElementById('faultBannerTitle');
+            const textElement = document.getElementById('faultBannerText');
+            // Only rewrite on change so screen readers do not repeat the alert every poll
+            if (titleElement.textContent !== title) titleElement.textContent = title;
+            if (textElement.textContent !== text) textElement.textContent = text;
+            banner.hidden = !active;
         }
         let lastThermostatSensors = null;
         function updateThermostatError(json) {

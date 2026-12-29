@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const select = document.createElement('select');
     select.className = 'settings-button';
     select.setAttribute('aria-label', 'Navigate');
+    select.dataset.tip = 'Go to another page';
     const placeholder = new Option('Navigate', '');
     placeholder.disabled = true;
     select.add(placeholder);

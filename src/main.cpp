@@ -163,6 +163,8 @@ bool Flame = false;
 bool Fault = false;
 bool Diagnostic = false;
 unsigned char FaultCode=65;
+unsigned char OemFaultCode = 0;
+bool faultCodeValid = false;
 bool FrostProtectionActive;
 
 // uptime
@@ -518,6 +520,8 @@ void SendHTTP(String command, String result) {
   json["Pressure"] = pressure;
   json["Flowrate"] = flowrate;
   json["FaultCode"] = FaultCode;
+  json["FaultCodeValid"] = faultCodeValid;
+  json["OemFaultCode"] = OemFaultCode;
 
   // Add Temp Sensor value
   json["ThermostatTemperature"] = float(int((currentTemperature+ThermostatTemperatureCalibration)*100))/100;
@@ -683,6 +687,7 @@ String maintenancePageStart(const char* title, const char* subtitle)
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="/i18n.js"></script>
+<script src="/tooltip.js"></script>
 <script src="/navigation.js" defer></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#23314b;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -727,8 +732,8 @@ void sendUploadPage(const String& message)
   }
   html += F(R"rawliteral(<form method="post" action="/upload" enctype="multipart/form-data">
 <label class="field" for="upload-file"><span>File</span></label>
-<input id="upload-file" type="file" name="name" required>
-<div class="actions"><button class="button primary" type="submit">Upload file</button>
+<input id="upload-file" type="file" name="name" required data-tip="Choose the file to upload">
+<div class="actions"><button class="button primary" type="submit" data-tip="Send the chosen file to the device">Upload file</button>
 </div></form></section></main></body></html>)rawliteral");
   server.send(200, "text/html; charset=UTF-8", html);
 }
@@ -2005,8 +2010,11 @@ void handleGetFlowRate()
 void handleGetFaultCode()
 {
   Debug(F("ot.getFault()"));
-  // Get the fault code from OpenTherm
-  FaultCode = ot.getFault();
+  // Same request as ot.getFault(), which drops the manufacturer code in the low byte
+  unsigned long response = ot.sendRequest(ot.buildRequest(OpenThermRequestType::READ, OpenThermMessageID::ASFflags, 0));
+  faultCodeValid = ot.getLastResponseStatus() == OpenThermResponseStatus::SUCCESS;
+  FaultCode = (response >> 8) & 0xff;
+  OemFaultCode = response & 0xff;
 
   // Check if we have to send to MQTT
   if (networkReady()) {

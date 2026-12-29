@@ -12,6 +12,7 @@ function renderFiles() {
         const link = document.createElement('a');
         link.href = file.name.split('/').map(encodeURIComponent).join('/');
         link.textContent = file.name;
+        link.dataset.tip = t('Open this file');
         const size = document.createElement('div');
         size.textContent = t('{size} bytes', { size: file.size });
         details.append(link, size);
@@ -21,11 +22,13 @@ function renderFiles() {
         rename.className = 'settings-button';
         rename.textContent = t('Rename');
         rename.setAttribute('aria-label', t('Rename {name}', { name: file.name }));
+        rename.dataset.tip = t('Give this file a new name');
         rename.addEventListener('click', () => renameFile(file.name));
         const remove = document.createElement('button');
         remove.className = 'settings-button settings-button-danger';
         remove.textContent = t('Delete');
         remove.setAttribute('aria-label', t('Delete {name}', { name: file.name }));
+        remove.dataset.tip = t('Permanently delete this file');
         remove.addEventListener('click', () => deleteFile(file.name));
         actions.append(rename, remove);
         row.append(details, actions);

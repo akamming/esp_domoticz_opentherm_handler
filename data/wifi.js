@@ -23,7 +23,7 @@ function updateWifiStatus(data) {
                  t(data && data.WiFiConnected === false ? 'WiFi disconnected' : 'WiFi status unavailable');
     renderWifiSignal(status.querySelector('.wifi-signal'), signal);
     status.querySelector('.wifi-status-text').textContent = text;
-    status.title = text;
+    status.dataset.tip = text;
 }
 document.addEventListener('languagechange', function () {
     if (document.getElementById('wifiStatus')) updateWifiStatus(lastWifiData);

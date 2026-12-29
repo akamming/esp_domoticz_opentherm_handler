@@ -610,6 +610,22 @@ input:checked + .slider:before {
     border-color: #f0d7d7;
     color: #aa4040;
 }
+.settings-page .fault-info {
+    margin: 0;
+    padding: 9px 12px;
+    border: 1px solid #e6eaf1;
+    border-radius: 8px;
+    background: #f5f7fa;
+    color: #56647d;
+    font-size: 13px;
+    white-space: pre-line;
+}
+.settings-page .fault-info.is-fault {
+    border-color: #efb4b4;
+    background: #fdecec;
+    color: #a61b1b;
+    font-weight: 600;
+}
 .card-actions {
     display: grid;
     gap: 9px;
@@ -654,17 +670,46 @@ input:checked + .slider:before {
     max-width: 100%;
     accent-color: #526bc5;
 }
-.boiler-status-panel {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 6px;
-    max-width: 100%;
+.thermostat-card .thermo-canvas-wrap {
+    flex: 0 1 220px;
+    min-width: 0;
+    height: auto;
+    aspect-ratio: 1;
+}
+.thermostat-card .thermo-canvas {
+    width: 100%;
+    height: 100%;
+}
+.thermostat-card .thermo-label0 {
+    left: 17%;
+    top: 87%;
+}
+.thermostat-card .thermo-label30 {
+    right: 17%;
+    top: 87%;
 }
 .boiler-indicators {
     display: grid;
+    flex: 0 0 auto;
     justify-items: center;
-    gap: 6px;
+    gap: 14px;
+}
+.fault-banner {
+    position: sticky;
+    top: 8px;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: #c62828;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
+}
+.fault-banner[hidden] {
+    display: none;
 }
 .boiler-indicator,
 .modulation-gauge {
@@ -701,6 +746,23 @@ input:checked + .slider:before {
     background: #f0f8ff;
     color: #247cb8;
 }
+#faultStatus.is-active {
+    border-color: #efb4b4;
+    background: #fdecec;
+    color: #c62828;
+}
+#diagnosticStatus.is-active {
+    border-color: #eadb8c;
+    background: #fffbe3;
+    color: #8a6d00;
+}
+.modulation-gauge.is-active {
+    border-color: #f2d8af;
+    background: #fff8ed;
+}
+.modulation-gauge:not(.is-available) {
+    opacity: .5;
+}
 .modulation-gauge svg {
     width: 32px;
     overflow: visible;
@@ -720,17 +782,21 @@ input:checked + .slider:before {
     stroke-width: 7;
     stroke-dasharray: 0 139;
 }
-.modulation-gauge.is-available .gauge-accent {
+.modulation-gauge.is-active .gauge-accent {
     stroke-dasharray: 139 0;
 }
 .gauge-needle {
     visibility: hidden;
-    fill: #334560;
-    stroke: #334560;
+    fill: currentColor;
+    stroke: currentColor;
     stroke-width: 2.5;
 }
 .modulation-gauge.is-available .gauge-needle {
     visibility: visible;
+}
+.modulation-gauge.is-active .gauge-needle {
+    fill: #334560;
+    stroke: #334560;
 }
 .thermostat-card .thermo-info {
     display: grid;
@@ -910,23 +976,5 @@ input:checked + .slider:before {
     .thermostat-card .field-grid,
     .thermostat-card .check-list {
         margin-top: 10px;
-    }
-}
-@media (max-width: 360px) {
-    .thermostat-card .thermo-canvas-wrap {
-        width: calc(100vw - 154px);
-        height: calc(100vw - 154px);
-    }
-    .thermostat-card .thermo-canvas {
-        width: 100%;
-        height: 100%;
-    }
-    .thermostat-card .thermo-label0 {
-        left: 17%;
-        top: 87%;
-    }
-    .thermostat-card .thermo-label30 {
-        right: 17%;
-        top: 87%;
     }
 }

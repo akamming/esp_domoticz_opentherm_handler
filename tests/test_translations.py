@@ -19,7 +19,7 @@ class VisibleText(HTMLParser):
             self.skipped += 1
         self.texts.update(
             value for name, value in attrs
-            if name in ("title", "aria-label", "placeholder") and value
+            if name in ("title", "aria-label", "placeholder", "data-tip") and value
         )
 
     def handle_endtag(self, tag):

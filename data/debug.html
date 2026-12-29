@@ -7,6 +7,7 @@
     <title>Debug information</title>
     <link rel="stylesheet" href="index.css">
     <script src="i18n.js"></script>
+    <script src="tooltip.js"></script>
     <script src="navigation.js" defer></script>
 </head>
 <body class="settings-page debug-page" onload="loadDebugData();">
@@ -23,23 +24,23 @@
         <div class="card-eyebrow">Monitoring</div>
         <div class="copy-heading">
             <h2>Live log</h2>
-            <button class="settings-button copy-button" type="button" data-copy-target="logDisplay" aria-label="Copy log" title="Copy log" disabled>
+            <button class="settings-button copy-button" type="button" data-copy-target="logDisplay" aria-label="Copy log" data-tip="Copy log" disabled>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
             </button>
         </div>
         <p class="card-description">Updates every second; long messages are truncated.</p>
         <div class="debug-toolbar">
-        <label class="check-row"><input type="checkbox" id="logInfo" disabled onchange="changeLogLevel('info', this.checked)">Info</label>
-        <label class="check-row"><input type="checkbox" id="logDebug" disabled onchange="changeLogLevel('debug', this.checked)">Debug</label>
-        <button class="settings-button log-poll-button" type="button" id="logPollButton" onclick="toggleLogPolling()" aria-label="Pause log polling" title="Pause log polling">
+        <label class="check-row" data-tip="Log important events"><input type="checkbox" id="logInfo" disabled onchange="changeLogLevel('info', this.checked)">Info</label>
+        <label class="check-row" data-tip="Log detailed messages; this can make the device unstable"><input type="checkbox" id="logDebug" disabled onchange="changeLogLevel('debug', this.checked)">Debug</label>
+        <button class="settings-button log-poll-button" type="button" id="logPollButton" onclick="toggleLogPolling()" aria-label="Pause log polling" data-tip="Pause log polling">
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
                 <path id="logPollIcon" fill="currentColor" d="M6 4h3v16H6z M15 4h3v16h-3z" />
             </svg>
         </button>
-        <button class="settings-button" type="button" onclick="clearLog()">Clear log</button>
+        <button class="settings-button" type="button" onclick="clearLog()" data-tip="Empty the log on this screen">Clear log</button>
         </div>
-        <p id="logStatus" class="debug-status" role="status">Loading log...</p>
-        <div id="logDisplay" class="json-display log-display copyable-display" role="button" tabindex="0" aria-label="Copy log" aria-disabled="true"></div>
+        <p id="logStatus" class="debug-status" role="status" data-tip="Status of the log settings and updates">Loading log...</p>
+        <div id="logDisplay" class="json-display log-display copyable-display" role="button" tabindex="0" aria-label="Copy log" aria-disabled="true" data-tip="Click to copy the log"></div>
         <p class="copy-status" role="status" aria-live="polite"></p>
     </section>
     <div class="debug-grid">
@@ -47,36 +48,36 @@
         <div class="card-eyebrow">Device</div>
         <div class="copy-heading">
             <h2>Info</h2>
-            <button class="settings-button copy-button" type="button" data-copy-target="infoDisplay" aria-label="Copy Info JSON" title="Copy Info JSON" disabled>
+            <button class="settings-button copy-button" type="button" data-copy-target="infoDisplay" aria-label="Copy Info JSON" data-tip="Copy Info JSON" disabled>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
             </button>
         </div>
         <p class="card-description">Updates every 5 seconds.</p>
-        <div id="infoDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Info JSON" aria-disabled="true">Loading info...</div>
+        <div id="infoDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Info JSON" aria-disabled="true" data-tip="Device information; click to copy">Loading info...</div>
         <p class="copy-status" role="status" aria-live="polite"></p>
     </section>
     <section class="settings-card">
         <div class="card-eyebrow">Measurements</div>
         <div class="copy-heading">
             <h2>Sensors</h2>
-            <button class="settings-button copy-button" type="button" data-copy-target="sensorsDisplay" aria-label="Copy Sensors JSON" title="Copy Sensors JSON" disabled>
+            <button class="settings-button copy-button" type="button" data-copy-target="sensorsDisplay" aria-label="Copy Sensors JSON" data-tip="Copy Sensors JSON" disabled>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
             </button>
         </div>
         <p class="card-description">Updates every 5 seconds.</p>
-        <div id="sensorsDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Sensors JSON" aria-disabled="true">Loading sensors...</div>
+        <div id="sensorsDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Sensors JSON" aria-disabled="true" data-tip="Raw sensor values; click to copy">Loading sensors...</div>
         <p class="copy-status" role="status" aria-live="polite"></p>
     </section>
     <section class="settings-card">
         <div class="card-eyebrow">Settings</div>
         <div class="copy-heading">
             <h2>Config</h2>
-            <button class="settings-button copy-button" type="button" data-copy-target="configDisplay" aria-label="Copy Config JSON" title="Copy Config JSON" disabled>
+            <button class="settings-button copy-button" type="button" data-copy-target="configDisplay" aria-label="Copy Config JSON" data-tip="Copy Config JSON" disabled>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
             </button>
         </div>
         <p class="card-description">Loaded once.</p>
-        <div id="configDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Config JSON" aria-disabled="true">Loading config...</div>
+        <div id="configDisplay" class="json-display copyable-display" role="button" tabindex="0" aria-label="Copy Config JSON" aria-disabled="true" data-tip="Stored configuration; click to copy">Loading config...</div>
         <p class="copy-status" role="status" aria-live="polite"></p>
     </section>
     </div>
@@ -183,7 +184,7 @@
             const button = document.getElementById("logPollButton");
             const label = t(logPaused ? "Resume log polling" : "Pause log polling");
             button.setAttribute("aria-label", label);
-            button.title = label;
+            button.dataset.tip = label;
             document.getElementById("logPollIcon").setAttribute("d",
                 logPaused ? "M8 4v16l12-8z" : "M6 4h3v16H6z M15 4h3v16h-3z");
             if (logPaused) {

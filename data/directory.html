@@ -7,6 +7,7 @@
     <title>Directory listing</title>
     <link rel="stylesheet" href="index.css">
     <script src="i18n.js"></script>
+    <script src="tooltip.js"></script>
     <script src="navigation.js" defer></script>
     <script src="directory.js" defer></script>
 </head>
@@ -24,7 +25,7 @@
             <h2>Device files</h2>
             <p class="card-description">Open, rename or delete files on the device filesystem.</p>
             <div class="debug-toolbar">
-                <a class="settings-button settings-button-primary" href="/upload">Upload files</a>
+                <a class="settings-button settings-button-primary" href="/upload" data-tip="Add or replace files on the device.">Upload files</a>
             </div>
             <p id="fileStatus" class="debug-status" role="status" aria-live="polite">Loading files...</p>
             <ul id="fileList" class="file-list"></ul>

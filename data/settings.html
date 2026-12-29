@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="index.css">
     <script src="i18n.js"></script>
     <script src="wifi.js"></script>
+    <script src="fault.js"></script>
+    <script src="tooltip.js"></script>
     <script src="navigation.js" defer></script>
 </head>
 <body class="settings-page" onload="loadSettings();">
@@ -19,16 +21,16 @@
             <p class="settings-subtitle">Monitor your system and manage your device settings.</p>
         </div>
         <div class="header-actions">
-            <span class="mqtt-status" role="status" id="wifiStatus" title="WiFi status unavailable">
+            <span class="mqtt-status" role="status" id="wifiStatus" data-tip="WiFi status unavailable">
                 <span class="wifi-signal" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
                 <span class="wifi-status-text">WiFi status unavailable</span>
             </span>
-            <label class="mqtt-status">
+            <label class="mqtt-status" data-tip="Connection to the MQTT broker">
                 <input type="checkbox" name="mqttconnected" id="mqttconnected" disabled>
                 <span class="status-dot" aria-hidden="true"></span>
                 <span id="mqttConnectionText">Waiting for MQTT status</span>
             </label>
-            <span class="mqtt-status" role="status">
+            <span class="mqtt-status" role="status" data-tip="Communication with the boiler over OpenTherm">
                 <span class="status-dot" id="otStatusDot" aria-hidden="true"></span>
                 <span id="otstatus">Waiting for OpenTherm status</span>
             </span>
@@ -41,16 +43,16 @@
         <h2>General status &amp; thermostat</h2>
         <p class="card-description">Current system status and climate controls.</p>
         <div class="field-grid">
-            <label class="field"><span>MQTT state</span><input type="number" id="mqttstate" size="10" disabled></label>
-            <label class="field"><span>Controlled by</span><input type="text" id="controlledby" size="10" disabled></label>
-            <label class="field field-wide"><span>Uptime</span><input type="text" id="uptime" size="10" disabled></label>
+            <label class="field" data-tip="MQTT client state code; 0 means connected"><span>MQTT state</span><input type="number" id="mqttstate" size="10" disabled></label>
+            <label class="field" data-tip="What currently controls the boiler"><span>Controlled by</span><input type="text" id="controlledby" size="10" disabled></label>
+            <label class="field field-wide" data-tip="Time since the device last started"><span>Uptime</span><input type="text" id="uptime" size="10" disabled></label>
         </div>
         <h3>Thermostat</h3>
         <div class="field-grid">
-            <label class="field"><span>Setpoint (°C)</span><input type="number" id="climateSetpoint" size="10" step="0.5" onchange="onThermostatChanged()"></label>
-            <label class="field"><span>Actual temperature (°C)</span><input type="number" id="mqtttemperature" size="10" disabled></label>
-            <label class="field"><span>Outside temperature (°C)</span><input type="number" id="otoutsidetemperature" size="10" disabled></label>
-            <label class="field"><span>Mode</span><select name="climateMode" id="climateMode" onchange="onThermostatChanged()">
+            <label class="field" data-tip="Desired room temperature"><span>Setpoint (°C)</span><input type="number" id="climateSetpoint" size="10" step="0.5" onchange="onThermostatChanged()"></label>
+            <label class="field" data-tip="Measured indoor temperature"><span>Actual temperature (°C)</span><input type="number" id="mqtttemperature" size="10" disabled></label>
+            <label class="field" data-tip="Temperature from the outside sensor of the boiler"><span>Outside temperature (°C)</span><input type="number" id="otoutsidetemperature" size="10" disabled></label>
+            <label class="field" data-tip="Choose off, heating, cooling or automatic control"><span>Mode</span><select name="climateMode" id="climateMode" onchange="onThermostatChanged()">
                 <option value="off">Off</option>
                 <option value="heat">Heating</option>
                 <option value="cool">Cooling</option>
@@ -58,9 +60,9 @@
             </select></label>
         </div>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">Weather dependent mode</label>
-            <label class="check-row"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
-            <label class="check-row"><input type="checkbox" name="FrostProtectionActive" id="FrostProtectionActive" disabled>Frost protection active</label>
+            <label class="check-row" data-tip="Base the boiler temperature on the outside temperature"><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">Weather dependent mode</label>
+            <label class="check-row" data-tip="Turns climate control off while you are away; frost protection stays active"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
+            <label class="check-row" data-tip="Checked while the system heats to protect against freezing"><input type="checkbox" name="FrostProtectionActive" id="FrostProtectionActive" disabled>Frost protection active</label>
         </div>
     </section>
     <section class="settings-card">
@@ -68,29 +70,30 @@
         <h2>OpenTherm status</h2>
         <p class="card-description">Boiler communication and current readings.</p>
         <div class="field-grid">
-            <label class="field"><span>Fault code</span><input type="number" id="statuscode" size="10" disabled></label>
-            <label class="field field-wide"><span>Modulation</span><input type="range" id="modulation" min="0" max="100" size="10" disabled></label>
+            <label class="field" data-tip="Fault flags reported by the boiler; 0 means no fault"><span>Fault code</span><input type="number" id="statuscode" size="10" disabled></label>
+            <p class="fault-info field-wide" id="faultInfo" role="status">Fault code not available</p>
+            <label class="field field-wide" data-tip="Current burner power as a percentage of its modulation range"><span>Modulation</span><input type="range" id="modulation" min="0" max="100" size="10" disabled></label>
         </div>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="enablehotwater" id="enablehotwater" onchange="onHotWaterChanged()">Enable hot water</label>
+            <label class="check-row" data-tip="Allow the boiler to heat tap water"><input type="checkbox" name="enablehotwater" id="enablehotwater" onchange="onHotWaterChanged()">Enable hot water</label>
         </div>
         <h3>Currently active</h3>
         <div class="check-list check-list-columns">
-            <label class="check-row"><input type="checkbox" name="flame" id="flame" disabled>Flame</label>
-            <label class="check-row"><input type="checkbox" name="heating" id="heating" disabled>Heating</label>
-            <label class="check-row"><input type="checkbox" name="fault" id="fault" disabled>Fault</label>
-            <label class="check-row"><input type="checkbox" name="cooling" id="cooling" disabled>Cooling</label>
-            <label class="check-row"><input type="checkbox" name="diagnostic" id="diagnostic" disabled>Diagnostic</label>
-            <label class="check-row"><input type="checkbox" name="hotwater" id="hotwater" disabled>Hot water</label>
+            <label class="check-row" data-tip="Lit while the burner flame is burning"><input type="checkbox" name="flame" id="flame" disabled>Flame</label>
+            <label class="check-row" data-tip="Lit while central heating is active"><input type="checkbox" name="heating" id="heating" disabled>Heating</label>
+            <label class="check-row" data-tip="Checked when the boiler reports a fault"><input type="checkbox" name="fault" id="fault" disabled>Fault</label>
+            <label class="check-row" data-tip="Checked while cooling is active"><input type="checkbox" name="cooling" id="cooling" disabled>Cooling</label>
+            <label class="check-row" data-tip="Lit when the boiler reports a diagnostic event"><input type="checkbox" name="diagnostic" id="diagnostic" disabled>Diagnostic</label>
+            <label class="check-row" data-tip="Lit while the boiler is heating tap water"><input type="checkbox" name="hotwater" id="hotwater" disabled>Hot water</label>
         </div>
         <h3>Temperatures</h3>
         <div class="field-grid">
-            <label class="field"><span>Thermostat (°C)</span><input type="number" id="thermostattemperature" size="10" disabled></label>
-            <label class="field"><span>Outside (°C)</span><input type="number" id="outsidetemperature" size="10" disabled></label>
-            <label class="field"><span>Hot water setpoint (°C)</span><input type="number" id="hotwatersetpoint" onchange="onHotWaterChanged()"></label>
-            <label class="field"><span>Hot water actual (°C)</span><input type="number" id="hotwatertemperature" size="10" disabled></label>
-            <label class="field"><span>Boiler setpoint (°C)</span><input type="number" id="boilersetpoint" size="10" disabled></label>
-            <label class="field"><span>Boiler actual (°C)</span><input type="number" id="boilertemperature" size="10" disabled></label>
+            <label class="field" data-tip="Temperature measured by the sensor on this device"><span>Thermostat (°C)</span><input type="number" id="thermostattemperature" size="10" disabled></label>
+            <label class="field" data-tip="Outside temperature used for heating control"><span>Outside (°C)</span><input type="number" id="outsidetemperature" size="10" disabled></label>
+            <label class="field" data-tip="Desired tap water temperature"><span>Hot water setpoint (°C)</span><input type="number" id="hotwatersetpoint" onchange="onHotWaterChanged()"></label>
+            <label class="field" data-tip="Current tap water temperature"><span>Hot water actual (°C)</span><input type="number" id="hotwatertemperature" size="10" disabled></label>
+            <label class="field" data-tip="Water temperature the boiler is asked to reach"><span>Boiler setpoint (°C)</span><input type="number" id="boilersetpoint" size="10" disabled></label>
+            <label class="field" data-tip="Current temperature of the boiler water"><span>Boiler actual (°C)</span><input type="number" id="boilertemperature" size="10" disabled></label>
         </div>
     </section>
     <section class="settings-card">
@@ -98,7 +101,7 @@
         <h2>Device configuration</h2>
         <p class="card-description">WiFi and MQTT connection settings.</p>
         <div class="field-grid">
-            <label class="field field-wide"><span>Language</span>
+            <label class="field field-wide" data-tip="Language of the web interface"><span>Language</span>
                 <select id="language" onchange="changeLanguage(this)" disabled>
                     <option value="en">English</option>
                     <option value="nl">Dutch</option>
@@ -109,10 +112,10 @@
         <h3>WiFi</h3>
         <div class="field-grid">
             <div class="field field-wide">
-                <label for="wifissid">SSID</label>
+                <label for="wifissid" data-tip="Name of the WiFi network the device connects to">SSID</label>
                 <div class="ssid-control">
                     <input type="text" id="wifissid" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)">
-                    <button type="button" class="wifi-scan-button" onclick="openWifiScan()" aria-label="Find networks" title="Find networks">
+                    <button type="button" class="wifi-scan-button" onclick="openWifiScan()" aria-label="Find networks" data-tip="Find networks">
                         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M2 8a15 15 0 0 1 20 0M5 11a10 10 0 0 1 14 0M8 14a6 6 0 0 1 8 0" />
                             <circle cx="12" cy="18" r="1" fill="currentColor" stroke="none" />
@@ -120,37 +123,37 @@
                     </button>
                 </div>
             </div>
-            <label class="field field-wide"><span>Password</span><input type="password" id="wifipass" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field field-wide" data-tip="Password of the WiFi network"><span>Password</span><input type="password" id="wifipass" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)"></label>
         </div>
         <h3>MQTT</h3>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="mqttenabled" id="mqttenabled" onchange="onmqttenabledchanged()">Enabled</label>
+            <label class="check-row" data-tip="Exchange data with your home automation system over MQTT"><input type="checkbox" name="mqttenabled" id="mqttenabled" onchange="onmqttenabledchanged()">Enabled</label>
         </div>
         <div class="field-grid">
-            <label class="field"><span>Server</span><input type="text" id="mqttserver" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
-            <label class="field"><span>Port</span><input type="number" id="mqttport" size="10" disabled></label>
+            <label class="field" data-tip="IP address of the MQTT broker"><span>Server</span><input type="text" id="mqttserver" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
+            <label class="field" data-tip="Port of the MQTT broker, usually 1883"><span>Port</span><input type="number" id="mqttport" size="10" disabled></label>
         </div>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="usemqttauthentication" id="usemqttauthentication" onchange="onusemqttauthenticationchanged()" disabled>Use authentication</label>
+            <label class="check-row" data-tip="Log in to the broker with a username and password"><input type="checkbox" name="usemqttauthentication" id="usemqttauthentication" onchange="onusemqttauthenticationchanged()" disabled>Use authentication</label>
         </div>
         <div class="field-grid">
-            <label class="field"><span>Username</span><input type="text" id="mqttuser" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
-            <label class="field"><span>Password</span><input type="password" id="mqttpass" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
+            <label class="field" data-tip="Username for the MQTT broker"><span>Username</span><input type="text" id="mqttuser" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
+            <label class="field" data-tip="Password for the MQTT broker"><span>Password</span><input type="password" id="mqttpass" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
         </div>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="mqttretained" id="mqttretained" disabled>Retained messages</label>
+            <label class="check-row" data-tip="Let the broker keep the last value of published messages"><input type="checkbox" name="mqttretained" id="mqttretained" disabled>Retained messages</label>
         </div>
         <div class="field-grid">
-            <label class="field field-wide"><span>Inside temperature topic</span><input type="text" id="mqttinsidetemptopic" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
-            <label class="field field-wide"><span>Outside temperature topic</span><input type="text" id="mqttoutsidetemptopic" size="32" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
+            <label class="field field-wide" data-tip="MQTT topic that provides the indoor temperature"><span>Inside temperature topic</span><input type="text" id="mqttinsidetemptopic" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
+            <label class="field field-wide" data-tip="MQTT topic that provides the outside temperature"><span>Outside temperature topic</span><input type="text" id="mqttoutsidetemptopic" size="32" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
         </div>
         <h3>Logging</h3>
         <p class="card-description">These levels apply to all outputs. Errors are always logged.</p>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="infotomqtt" id="infotomqtt">Info logging</label>
-            <label class="check-row"><input type="checkbox" name="debugtomqtt" id="debugtomqtt">Debug logging</label>
+            <label class="check-row" data-tip="Log important events"><input type="checkbox" name="infotomqtt" id="infotomqtt">Info logging</label>
+            <label class="check-row" data-tip="Log detailed messages; this can make the device unstable"><input type="checkbox" name="debugtomqtt" id="debugtomqtt">Debug logging</label>
         </div>
-        <div class="card-actions"><button class="settings-button settings-button-primary" onclick="saveSettings()">Save and Restart</button></div>
+        <div class="card-actions"><button class="settings-button settings-button-primary" onclick="saveSettings()" data-tip="Save all settings and restart the device">Save and Restart</button></div>
     </section>
     <section class="settings-card boiler-card">
         <div class="card-eyebrow">Heating</div>
@@ -158,38 +161,38 @@
         <p class="card-description">Temperature limits and heating behaviour.</p>
         <h3>General</h3>
         <div class="field-grid">
-            <label class="field"><span>Minimum boiler temp (°C)</span><input type="number" id="MinBoilerTemp" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field"><span>Maximum boiler temp (°C)</span><input type="number" id="MaxBoilerTemp" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field"><span>Minimum temp difference (°C)</span><input type="number" id="minimumTempDifference" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field"><span>Frost protection setpoint (°C)</span><input type="number" id="FrostProtectionSetPoint" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="Lowest water temperature the boiler is asked to deliver"><span>Minimum boiler temp (°C)</span><input type="number" id="MinBoilerTemp" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="Highest water temperature the boiler is asked to deliver"><span>Maximum boiler temp (°C)</span><input type="number" id="MaxBoilerTemp" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="Required difference between boiler setpoint and room temperature before heating or cooling starts"><span>Minimum temp difference (°C)</span><input type="number" id="minimumTempDifference" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="Heat when the room gets colder than this, even if climate control is off"><span>Frost protection setpoint (°C)</span><input type="number" id="FrostProtectionSetPoint" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
         </div>
         <h3>PID parameters</h3>
         <div class="field-grid">
-            <label class="field"><span>Proportional gain (KP)</span><input type="number" id="KP" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field"><span>Integral gain (KI)</span><input type="number" id="KI" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field"><span>Derivative gain (KD)</span><input type="number" id="KD" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="How strongly the controller reacts to the current temperature error"><span>Proportional gain (KP)</span><input type="number" id="KP" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="How strongly the controller corrects a lasting temperature error"><span>Integral gain (KI)</span><input type="number" id="KI" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="How strongly the controller responds to the rate of temperature change"><span>Derivative gain (KD)</span><input type="number" id="KD" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
         </div>
         <h3>Weather dependent mode</h3>
         <div class="field-grid">
-            <label class="field"><span>Boiler temp (°C) at +20 °C outside</span><input type="number" id="BoilerTempAtPlus20" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field"><span>Boiler temp (°C) at -10 °C outside</span><input type="number" id="BoilerTempAtMinus10" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field"><span>Curvature</span><select name="Curvature" id="Curvature"><option value="none">None</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extralarge">Extra Large</option></select></label>
-            <label class="field"><span>Switch heating off at (°C)</span><input type="number" id="SwitchHeatingOffAt" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field field-wide"><span>Reference room compensation</span><input type="number" id="ReferenceRoomCompensation" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="Point on the heating curve for mild weather"><span>Boiler temp (°C) at +20 °C outside</span><input type="number" id="BoilerTempAtPlus20" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="Point on the heating curve for cold weather"><span>Boiler temp (°C) at -10 °C outside</span><input type="number" id="BoilerTempAtMinus10" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="How much the heating curve bends"><span>Curvature</span><select name="Curvature" id="Curvature"><option value="none">None</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extralarge">Extra Large</option></select></label>
+            <label class="field" data-tip="No heating when it is warmer outside than this"><span>Switch heating off at (°C)</span><input type="number" id="SwitchHeatingOffAt" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field field-wide" data-tip="Extra boiler degrees for each degree the room is below the setpoint"><span>Reference room compensation</span><input type="number" id="ReferenceRoomCompensation" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
         </div>
         <div class="check-list">
-            <label class="check-row"><input type="checkbox" name="BidirectionalReferenceRoomCompensation" id="BidirectionalReferenceRoomCompensation">Bidirectional reference room compensation</label>
+            <label class="check-row" data-tip="Also lower the boiler temperature when the room is warmer than the setpoint"><input type="checkbox" name="BidirectionalReferenceRoomCompensation" id="BidirectionalReferenceRoomCompensation">Bidirectional reference room compensation</label>
         </div>
-        <div class="card-actions"><button class="settings-button settings-button-primary" onclick="saveSettings()">Save and Restart</button></div>
+        <div class="card-actions"><button class="settings-button settings-button-primary" onclick="saveSettings()" data-tip="Save all settings and restart the device">Save and Restart</button></div>
     </section>
     <section class="settings-card">
         <div class="card-eyebrow">Device</div>
         <h2>Maintenance</h2>
         <p class="card-description">Restart or reset this device.</p>
         <div class="card-actions">
-            <button class="settings-button" onclick="reset()">Restart without saving</button>
-            <button class="settings-button settings-button-danger" onclick="resetWifiCredentials()">Reset WiFi Credentials</button>
-            <button class="settings-button settings-button-danger" onclick="factoryReset()">Restore Default Settings</button>
+            <button class="settings-button" onclick="reset()" data-tip="Restart the device; unsaved changes are lost">Restart without saving</button>
+            <button class="settings-button settings-button-danger" onclick="resetWifiCredentials()" data-tip="Forget the WiFi network and start the hotspot">Reset WiFi Credentials</button>
+            <button class="settings-button settings-button-danger" onclick="factoryReset()" data-tip="Remove all settings and return to the defaults">Restore Default Settings</button>
         </div>
     </section>
     </div>
@@ -198,14 +201,14 @@
         <div class="wifi-dialog-content" role="dialog" aria-modal="true" aria-labelledby="wifiDialogTitle" tabindex="-1">
             <div class="wifi-dialog-header">
                 <h2 id="wifiDialogTitle">Choose a WiFi network</h2>
-                <button type="button" class="wifi-close" onclick="closeWifiScan()" aria-label="Close">&times;</button>
+                <button type="button" class="wifi-close" onclick="closeWifiScan()" aria-label="Close" data-tip="Close">&times;</button>
             </div>
             <p>Select a network, or enter a hidden network manually.</p>
             <p class="wifi-scan-status" id="wifiScanStatus" role="status" aria-live="polite"></p>
             <div class="wifi-network-list" id="wifiNetworkList"></div>
             <div class="wifi-dialog-actions">
-                <button type="button" id="wifiRescan" onclick="scanWifiNetworks()">Scan again</button>
-                <button type="button" onclick="closeWifiScan()">Close</button>
+                <button type="button" id="wifiRescan" onclick="scanWifiNetworks()" data-tip="Search for WiFi networks again">Scan again</button>
+                <button type="button" onclick="closeWifiScan()" data-tip="Close without choosing a network">Close</button>
             </div>
         </div>
     </div>
@@ -221,8 +224,22 @@
             document.getElementById('mqttConnectionText').textContent = t(mqttConnected ? 'MQTT connected' : 'MQTT disconnected');
             document.getElementById('controlledby').value = t(json.ControlledBy);
         }
+        function updateFaultInfo(json) {
+            const fault = readFault(json);
+            let text = t('Fault code not available');
+            if (fault) {
+                text = fault.descriptions.length ? fault.descriptions.join('\n') : t('No fault reported');
+            }
+            document.getElementById('statuscode').value = fault ? fault.code : '';
+            const info = document.getElementById('faultInfo');
+            if (info.textContent !== text) info.textContent = text;
+            info.classList.toggle('is-fault', !!fault && fault.code !== 0);
+        }
         document.addEventListener('languagechange', function () {
-            if (lastSettingsSensors) updateConnectionLabels(lastSettingsSensors);
+            if (lastSettingsSensors) {
+                updateConnectionLabels(lastSettingsSensors);
+                updateFaultInfo(lastSettingsSensors);
+            }
         });
 
         async function changeLanguage(select) {
@@ -443,7 +460,7 @@
                     document.getElementById('otoutsidetemperature').value = json.OTOutsideTemperature;
                     document.getElementById('mqtttemperature').value = json.mqttTemperature;
                     document.getElementById('modulation').value = json.Modulation;
-                    document.getElementById('statuscode').value = json.FaultCode;
+                    updateFaultInfo(json);
                     const mqttConnected = json.MQTTconnected === 'true' || json.MQTTconnected === true;
                     document.getElementById('mqttconnected').checked = mqttConnected;
                     document.getElementById('mqttstate').value = json.MQTTstate;

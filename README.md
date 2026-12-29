@@ -96,6 +96,8 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - The thermostat and settings headers show the device's WiFi signal strength, updated with the sensor status. The indicator uses the same signal thresholds and colors as the WiFi network selection dialog; in hotspot mode or when status is unavailable, no signal strength is shown.
 - On iPhone, add the thermostat page to the Home Screen to use it as a standalone web app. Internal navigation stays in the app; upload the current HTML files and `navigation.js` to enable this.
 - Choose English or Dutch under **Settings → Language**, then use **Save and Restart**. The language is stored in `config.json` and defaults to English when absent. Translations are editable in `data/lang-en.json` and `data/lang-nl.json`: keys are the original English texts, and placeholders such as `{name}` must be retained. Raw device data and log messages are not translated.
+- Every screen has tooltips: hover or keyboard focus on desktop; on touch devices tap the ⓘ icon (or the status icon or reading itself). This needs `tooltip.js`.
+- The boiler's OpenTherm fault flags (data-ID 5) are shown as text on the settings page, and as a red warning on the thermostat page while the fault code is not 0. This needs `fault.js` and a matching firmware version.
 - Use the navigation menu at the top right for the thermostat, settings, debug and directory pages. The directory page can rename, delete and open files and links to the upload page; renaming never overwrites an existing file.
 
 ### Configuration Management
