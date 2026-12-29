@@ -200,6 +200,7 @@ float mqtt_climate_setpoint=1;
 float mqtt_dhw_setpoint=0;
 float mqtt_pressure=3; 
 unsigned char mqtt_FaultCode=65;
+unsigned char mqtt_OemFaultCode=65;
 String mqtt_climate_Mode = "abcd"; 
 float mqtt_minboilertemp=0;
 float mqtt_maxboilertemp=0;
@@ -2012,13 +2013,28 @@ void handleGetFaultCode()
   Debug(F("ot.getFault()"));
   // Same request as ot.getFault(), which drops the manufacturer code in the low byte
   unsigned long response = ot.sendRequest(ot.buildRequest(OpenThermRequestType::READ, OpenThermMessageID::ASFflags, 0));
-  faultCodeValid = ot.getLastResponseStatus() == OpenThermResponseStatus::SUCCESS;
+  OpenThermResponseStatus status = ot.getLastResponseStatus();
+  faultCodeValid = status == OpenThermResponseStatus::SUCCESS;
   FaultCode = (response >> 8) & 0xff;
   OemFaultCode = response & 0xff;
+
+  // Some boilers (e.g. Intergas) answer DATA-INVALID as long as there is no fault
+  if (status == OpenThermResponseStatus::INVALID && !Fault) {
+    faultCodeValid = true;
+    FaultCode = 0;
+    OemFaultCode = 0;
+  }
+
+  static unsigned long rejectedResponse = 0;
+  if (!faultCodeValid && response != rejectedResponse) {
+    rejectedResponse = response;
+    Info("No fault code from boiler, response 0x" + String(response, HEX));
+  }
 
   // Check if we have to send to MQTT
   if (networkReady()) {
     UpdateMQTTFaultCodeSensor(FaultCode_Name, mqtt_FaultCode, FaultCode, false);
+    UpdateMQTTFaultCodeSensor(OemFaultCode_Name, mqtt_OemFaultCode, OemFaultCode, false);
   }
 }
 
@@ -2971,6 +2987,10 @@ bool PublishAllMQTTSensors()
     []() {
       PublishMQTTFaultCodeSensor(FaultCode_Name);
       UpdateMQTTFaultCodeSensor(FaultCode_Name, mqtt_FaultCode, FaultCode, true);
+    },
+    []() {
+      PublishMQTTFaultCodeSensor(OemFaultCode_Name);
+      UpdateMQTTFaultCodeSensor(OemFaultCode_Name, mqtt_OemFaultCode, OemFaultCode, true);
     },
     []() {
       PublishMQTTNumberSensor(P_Name);

@@ -49,6 +49,7 @@ const char DHW_Setpoint_Name[] = "DHW_Setpoint";
 const char Modulation_Name[] = "Modulation";
 const char Pressure_Name[] = "Pressure";
 const char FaultCode_Name[] = "Faultcode";
+const char OemFaultCode_Name[] = "OemFaultcode";
 const char Climate_Name[] = "Climate";
 const char Weather_Dependent_Mode_Name[] = "WeatherDependentMode";
 const char Holiday_Mode_Name[] = "HolidayMode";
