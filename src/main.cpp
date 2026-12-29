@@ -253,7 +253,12 @@ bool debug=DEFAULT_DEBUG;
 bool infotomqtt = DEFAULT_INFOTOMQTT;
 enum class LogLevel { Info, Debug };
 const size_t LOG_ENTRY_SIZE = 192;
-LogBuffer<32, LOG_ENTRY_SIZE> recentLogs;
+// The upper limit leaves enough heap for MQTT, JSON and web requests.
+const int LOG_BUFFER_MIN_KB = 2;
+const int LOG_BUFFER_MAX_KB = 12;
+const int LOG_BUFFER_DEFAULT_KB = 6;
+int logBufferKB = LOG_BUFFER_DEFAULT_KB;
+LogBuffer<LOG_ENTRY_SIZE> recentLogs(LOG_BUFFER_DEFAULT_KB * 1024 / LOG_ENTRY_SIZE);
 
 bool& logLevelEnabled(LogLevel level) {
   return level == LogLevel::Info ? infotomqtt : debug;
@@ -351,22 +356,22 @@ void handleLogs() {
     errno = 0;
     after = strtoull(start, &end, 10);
     if (*start < '0' || *start > '9' || *end != '\0' || errno == ERANGE) {
-      server.send(400, "text/plain", "Invalid log cursor");
+      server.send_P(400, PSTR("text/plain"), PSTR("Invalid log cursor"));
       return;
     }
   }
   uint64_t last = recentLogs.latestSequence();
-  if (!server.hasArg("boot") || server.arg("boot") != bootId || after > last) {
+  if (!server.hasArg(F("boot")) || server.arg(F("boot")) != bootId || after > last) {
     after = 0;
   }
 
-  server.sendHeader("Cache-Control", "no-store");
-  server.sendHeader("X-Log-Info", logLevelEnabled(LogLevel::Info) ? "true" : "false");
-  server.sendHeader("X-Log-Debug", logLevelEnabled(LogLevel::Debug) ? "true" : "false");
-  server.sendHeader("X-Config-Save", configSaveFailed ? "error" : (ClimateConfigSaved ? "saved" : "pending"));
-  server.sendHeader("X-Log-Boot", bootId);
-  if (!server.chunkedResponseModeStart(200, "application/x-ndjson; charset=UTF-8")) {
-    server.send(505, "text/plain", "HTTP/1.1 required");
+  server.sendHeader(F("Cache-Control"), F("no-store"));
+  server.sendHeader(F("X-Log-Info"), logLevelEnabled(LogLevel::Info) ? F("true") : F("false"));
+  server.sendHeader(F("X-Log-Debug"), logLevelEnabled(LogLevel::Debug) ? F("true") : F("false"));
+  server.sendHeader(F("X-Config-Save"), configSaveFailed ? F("error") : (ClimateConfigSaved ? F("saved") : F("pending")));
+  server.sendHeader(F("X-Log-Boot"), bootId);
+  if (!server.chunkedResponseModeStart(200, F("application/x-ndjson; charset=UTF-8"))) {
+    server.send_P(505, PSTR("text/plain"), PSTR("HTTP/1.1 required"));
     return;
   }
 
@@ -387,25 +392,25 @@ void handleLogs() {
 
 void handleSetLogLevel() {
   JsonDocument json;
-  DeserializationError error = deserializeJson(json, server.arg("plain"));
-  if (error || !json["level"].is<const char*>() || !json["enabled"].is<bool>()) {
-    server.send(400, "text/plain", "Expected a log level and a boolean enabled value");
+  DeserializationError error = deserializeJson(json, server.arg(F("plain")));
+  if (error || !json[F("level")].is<const char*>() || !json[F("enabled")].is<bool>()) {
+    server.send_P(400, PSTR("text/plain"), PSTR("Expected a log level and a boolean enabled value"));
     return;
   }
-  String levelName = json["level"].as<String>();
+  String levelName = json[F("level")].as<String>();
   LogLevel level;
   if (levelName == "info") {
     level = LogLevel::Info;
   } else if (levelName == "debug") {
     level = LogLevel::Debug;
   } else {
-    server.send(400, "text/plain", "Unknown log level");
+    server.send_P(400, PSTR("text/plain"), PSTR("Unknown log level"));
     return;
   }
-  bool enabled = json["enabled"].as<bool>();
+  bool enabled = json[F("enabled")].as<bool>();
   setLogLevel(level, enabled);
-  Info(String(logLevelName(level)) + " logging " + (enabled ? "enabled" : "disabled"));
-  server.send(200, "text/plain", "Log level updated");
+  Info(String(logLevelName(level)) + F(" logging ") + (enabled ? F("enabled") : F("disabled")));
+  server.send_P(200, PSTR("text/plain"), PSTR("Log level updated"));
 }
 
 void feedWatchdog() {
@@ -453,86 +458,86 @@ void SendHTTP(String command, String result) {
   // generate message
 
   // Generic
-  json["InterfaceVersion"] = 3;
-  json["Command"] = command;
-  json["Result"] = result;
-  json["CompileDate"] = compile_date;
-  json["uptime"] = getUptimeString();
+  json[F("InterfaceVersion")] = 3;
+  json[F("Command")] = command;
+  json[F("Result")] = result;
+  json[F("CompileDate")] = compile_date;
+  json[F("uptime")] = getUptimeString();
 
   // Add Opentherm Status
   if (responseStatus == OpenThermResponseStatus::SUCCESS) {
-    json["OpenThermStatus"] = "OK";
+    json[F("OpenThermStatus")] = F("OK");
   } else if (responseStatus == OpenThermResponseStatus::NONE) {
-    json["OpenThermStatus"] = "OpenTherm is not initialized";
+    json[F("OpenThermStatus")] = F("OpenTherm is not initialized");
   } else if (responseStatus == OpenThermResponseStatus::INVALID) {
-    json["OpenThermStatus"] = "Invalid response";
+    json[F("OpenThermStatus")] = F("Invalid response");
   } else if (responseStatus == OpenThermResponseStatus::TIMEOUT) {
-    json["OpenThermStatus"] = "Response timeout, is the boiler connected?";
+    json[F("OpenThermStatus")] = F("Response timeout, is the boiler connected?");
   } else {
-    json["OpenThermStatus"] = "Unknown Status";
+    json[F("OpenThermStatus")] = F("Unknown Status");
   }
 
   // Report if we are receiving commands
-  json["ControlledBy"] = "Climate Mode";
+  json[F("ControlledBy")] = F("Climate Mode");
   
   // Add MQTT Connection status 
-  json["MQTTconnected"] = mqttConnected() ? "true" : "false";
-  json["MQTTstate"] = mqttConnectError();
+  json[F("MQTTconnected")] = mqttConnected() ? F("true") : F("false");
+  json[F("MQTTstate")] = mqttConnectError();
   bool wifiConnected = WiFi.status() == WL_CONNECTED;
-  json["WiFiConnected"] = wifiConnected;
+  json[F("WiFiConnected")] = wifiConnected;
   if (wifiConnected) {
-    json["WiFiRSSI"] = WiFi.RSSI();
+    json[F("WiFiRSSI")] = WiFi.RSSI();
   } else {
-    json["WiFiRSSI"] = nullptr;
+    json[F("WiFiRSSI")] = nullptr;
   }
 
   // Add BoilerManagementVars
-  json["EnableHotWater"] = enableHotWater;
-  json["DHWSetpoint"] = dhw_SetPoint;
-  json["climateSetpoint"] = climate_SetPoint;
-  json["climateMode"] = climate_Mode;
-  json["weatherDependentMode"] = Weather_Dependent_Mode;
-  json["HolidayMode"] = Holiday_Mode;
-  json["FrostProtectionActive"] = FrostProtectionActive;
+  json[F("EnableHotWater")] = enableHotWater;
+  json[F("DHWSetpoint")] = dhw_SetPoint;
+  json[F("climateSetpoint")] = climate_SetPoint;
+  json[F("climateMode")] = climate_Mode;
+  json[F("weatherDependentMode")] = Weather_Dependent_Mode;
+  json[F("HolidayMode")] = Holiday_Mode;
+  json[F("FrostProtectionActive")] = FrostProtectionActive;
 
   // Add PID 
-  json["P"] = P;
-  json["I"] = I;
-  json["D"] = D;
+  json[F("P")] = P;
+  json[F("I")] = I;
+  json[F("D")] = D;
   
   // Add BoilerStatus
-  json["CentralHeating"] = CentralHeating;
-  json["HotWater"] = HotWater;
-  json["Cooling"] = Cooling;
-  json["Flame"] = Flame;
-  json["Fault"] = Fault;
-  json["Diagnostic"] = Diagnostic;
+  json[F("CentralHeating")] = CentralHeating;
+  json[F("HotWater")] = HotWater;
+  json[F("Cooling")] = Cooling;
+  json[F("Flame")] = Flame;
+  json[F("Fault")] = Fault;
+  json[F("Diagnostic")] = Diagnostic;
 
    // Add boiler sensors
-  json["BoilerTemperature"] = float(int(boiler_Temperature*100))/100;
-  json["BoilerTemperatureValid"] = boilerTemperatureValid;
-  json["BoilerSetpoint"] = float(int(boiler_SetPoint*100))/100;
-  json["DhwTemperature"] = float(int(dhw_Temperature*100))/100;    
-  json["ReturnTemperature"] = float(int(return_Temperature*100))/100;
-  json["OutsideTemperature"] = float(int(outside_Temperature*100))/100;
-  json["OTOutsideTemperature"] = float(int(OT_outside_Temperature*100))/100;
-  json["Modulation"] = modulation;
-  json["ModulationValid"] = modulationValid;
-  json["Pressure"] = pressure;
-  json["Flowrate"] = flowrate;
-  json["FaultCode"] = FaultCode;
-  json["FaultCodeValid"] = faultCodeValid;
-  json["OemFaultCode"] = OemFaultCode;
+  json[F("BoilerTemperature")] = float(int(boiler_Temperature*100))/100;
+  json[F("BoilerTemperatureValid")] = boilerTemperatureValid;
+  json[F("BoilerSetpoint")] = float(int(boiler_SetPoint*100))/100;
+  json[F("DhwTemperature")] = float(int(dhw_Temperature*100))/100;    
+  json[F("ReturnTemperature")] = float(int(return_Temperature*100))/100;
+  json[F("OutsideTemperature")] = float(int(outside_Temperature*100))/100;
+  json[F("OTOutsideTemperature")] = float(int(OT_outside_Temperature*100))/100;
+  json[F("Modulation")] = modulation;
+  json[F("ModulationValid")] = modulationValid;
+  json[F("Pressure")] = pressure;
+  json[F("Flowrate")] = flowrate;
+  json[F("FaultCode")] = FaultCode;
+  json[F("FaultCodeValid")] = faultCodeValid;
+  json[F("OemFaultCode")] = OemFaultCode;
 
   // Add Temp Sensor value
-  json["ThermostatTemperature"] = float(int((currentTemperature+ThermostatTemperatureCalibration)*100))/100;
-  json["mqttTemperature"] = float(int(mqttTemperature*100))/100;
+  json[F("ThermostatTemperature")] = float(int((currentTemperature+ThermostatTemperatureCalibration)*100))/100;
+  json[F("mqttTemperature")] = float(int(mqttTemperature*100))/100;
 
    // Send output
   size_t jsonLen = measureJson(json) + 1;
   std::unique_ptr<char[]> buf(new char[jsonLen]);
   serializeJson(json, buf.get(), jsonLen);
-  server.send(200, "application/json", buf.get());       //Response to the HTTP request
+  server.send(200, "application/json", buf.get());       // Plain literal: F() here would copy the JSON into a String
 }
 
 void handleResetWifiCredentials() {
@@ -544,11 +549,11 @@ void handleResetWifiCredentials() {
   if (!SaveConfig()) {
     wifissid = previousSsid;
     wifipass = previousPassword;
-    server.send(500, "text/plain", "Failed to save configuration");
+    server.send_P(500, PSTR("text/plain"), PSTR("Failed to save configuration"));
     return;
   }
   // Reply first: the browser cannot be reached anymore after disconnecting
-  SendHTTP("ResetWifiCredentials","OK");
+  SendHTTP(F("ResetWifiCredentials"), F("OK"));
   delay(500);
   WiFi.persistent(true);
   WiFi.disconnect(true);
@@ -564,66 +569,66 @@ void handleResetWifiCredentials() {
 
 void handleGetSensors() {
   Debug(F("HTTP GetSensors request"));
-  SendHTTP("GetSensors","OK"); // Add actual sensor data here
+  SendHTTP(F("GetSensors"), F("OK")); // Add actual sensor data here
 }
 
 // Generic handler for enabling or disabling a function via HTTP argument
 void handleHTTPToggle(const String& argName, bool& targetVar, const String& enableText = "On") {
   if (server.arg(argName) != "") {
     if (server.arg(argName).equalsIgnoreCase(enableText)) {
-      if (!targetVar) Debug("Enabling " + argName);
+      if (!targetVar) Debug(String(F("Enabling ")) + argName);
       targetVar = true;
     } else {
-      if (targetVar) Debug("Disabling " + argName);
+      if (targetVar) Debug(String(F("Disabling ")) + argName);
       targetVar = false;
     }
   }
 }
 
 void handleCommand() {
-  Debug("Handling HTTP command: " + String(server.args()) + " arguments received");
-  String Statustext="Unknown Command";
+  Debug(String(F("Handling HTTP command: ")) + String(server.args()) + F(" arguments received"));
+  String Statustext=F("Unknown Command");
 
   // blink the LED, so we can see a command was sent
   digitalWrite(LED_BUILTIN, HIGH);    // turn the LED off , to indicate we are executing a command
 
   // for Debugging purposes
   for (int i = 0; i < server.args(); i++) {
-    Debug ("Argument "+String(i)+" -> "+server.argName(i)+": "+server.arg(i));
+    Debug (String(F("Argument "))+String(i)+F(" -> ")+server.argName(i)+F(": ")+server.arg(i));
   } 
 
   // Set DHWTemp
-  if (server.arg("DHWTemperature")!="") {
-    Info("Setting dhw temp to "+server.arg("DHWTemperature"));
-    dhw_SetPoint=server.arg("DHWTemperature").toFloat();
-    Statustext="OK";
+  if (server.arg(F("DHWTemperature"))!="") {
+    Info(String(F("Setting dhw temp to "))+server.arg(F("DHWTemperature")));
+    dhw_SetPoint=server.arg(F("DHWTemperature")).toFloat();
+    Statustext=F("OK");
   }
 
   // handle http toggle commands
-  handleHTTPToggle("HotWater", enableHotWater);
-  handleHTTPToggle("weatherDependentMode", Weather_Dependent_Mode);
-  handleHTTPToggle("holidayMode", Holiday_Mode);
+  handleHTTPToggle(F("HotWater"), enableHotWater);
+  handleHTTPToggle(F("weatherDependentMode"), Weather_Dependent_Mode);
+  handleHTTPToggle(F("holidayMode"), Holiday_Mode);
 
-  Debug("Weather Dependent Mode: "+String(Weather_Dependent_Mode));
+  Debug(String(F("Weather Dependent Mode: "))+String(Weather_Dependent_Mode));
 
   // Set Climate Mode
-  if (server.arg("climateMode")!="") {
-    Statustext="OK";
-    Info("Setting climate mode to "+server.arg("climateMode"));
-    HandleClimateMode(server.arg("climateMode").c_str());
+  if (server.arg(F("climateMode"))!="") {
+    Statustext=F("OK");
+    Info(String(F("Setting climate mode to "))+server.arg(F("climateMode")));
+    HandleClimateMode(server.arg(F("climateMode")).c_str());
   }
 
   // Set climate Setpoint Temp
-  if (server.arg("climateSetpoint")!="") {
-    Info("Setting Climate Setpoint to "+server.arg("climateSetpoint"));
-    handleClimateSetpoint(server.arg("climateSetpoint").toFloat());
-    Statustext="OK";
+  if (server.arg(F("climateSetpoint"))!="") {
+    Info(String(F("Setting Climate Setpoint to "))+server.arg(F("climateSetpoint")));
+    handleClimateSetpoint(server.arg(F("climateSetpoint")).toFloat());
+    Statustext=F("OK");
   }
 
 
   digitalWrite(LED_BUILTIN, LOW);    // turn the LED on , to indicate we executed the command
 
-  SendHTTP("HandleCommand",Statustext);
+  SendHTTP(F("HandleCommand"),Statustext);
 }
 
 
@@ -632,38 +637,38 @@ void handleGetInfo()
 {
   Debug(F("HTTP GetInfo request"));
   JsonDocument json;
-  json["heap"] = ESP.getFreeHeap();
-  json["sketchsize"] = ESP.getSketchSize();
-  json["sketchspace"] = ESP.getFreeSketchSpace();
-  json["cpufrequency"] = ESP.getCpuFreqMHz();
-  json["chipid"] = ESP.getChipId();
-  json["sdkversion"] = ESP.getSdkVersion();
-  json["bootversion"] = ESP.getBootVersion();
-  json["bootmode"] = ESP.getBootMode();
-  json["flashid"] = ESP.getFlashChipId();
-  json["flashspeed"] = ESP.getFlashChipSpeed();
-  json["flashsize"] = ESP.getFlashChipRealSize();
-  json["resetreason"] = ESP.getResetReason();
-  json["resetinfo"] = ESP.getResetInfo();
-  json["freeheap"] = ESP.getFreeHeap();
-  json["maxfreeblock"] = ESP.getMaxFreeBlockSize();
-  json["heapfragmentation"] = ESP.getHeapFragmentation();
+  json[F("heap")] = ESP.getFreeHeap();
+  json[F("sketchsize")] = ESP.getSketchSize();
+  json[F("sketchspace")] = ESP.getFreeSketchSpace();
+  json[F("cpufrequency")] = ESP.getCpuFreqMHz();
+  json[F("chipid")] = ESP.getChipId();
+  json[F("sdkversion")] = ESP.getSdkVersion();
+  json[F("bootversion")] = ESP.getBootVersion();
+  json[F("bootmode")] = ESP.getBootMode();
+  json[F("flashid")] = ESP.getFlashChipId();
+  json[F("flashspeed")] = ESP.getFlashChipSpeed();
+  json[F("flashsize")] = ESP.getFlashChipRealSize();
+  json[F("resetreason")] = ESP.getResetReason();
+  json[F("resetinfo")] = ESP.getResetInfo();
+  json[F("freeheap")] = ESP.getFreeHeap();
+  json[F("maxfreeblock")] = ESP.getMaxFreeBlockSize();
+  json[F("heapfragmentation")] = ESP.getHeapFragmentation();
   if (networkReady())
   {
-    json["MQTTconnected"] = true;
+    json[F("MQTTconnected")] = true;
   } else {
-    json["MQTTconnected"] = false;
+    json[F("MQTTconnected")] = false;
   }
-  json["mqttstate"] = mqttConnectError();
-  json["currentTime"] = timeClient.getFormattedTime();
-  json["uptime"] = getUptimeString();
-  json["compile_date"] = String(compile_date);
-  json["mqttLibrary"] = "PubSubClient";
+  json[F("mqttstate")] = mqttConnectError();
+  json[F("currentTime")] = timeClient.getFormattedTime();
+  json[F("uptime")] = getUptimeString();
+  json[F("compile_date")] = String(compile_date);
+  json[F("mqttLibrary")] = F("PubSubClient");
   
   String output;
   output.reserve(measureJsonPretty(json) + 1);
   serializeJsonPretty(json, output);
-  server.send(200, "application/json", output);       //Response to the HTTP request
+  server.send(200, F("application/json"), output);       //Response to the HTTP request
 }
 
 String escapeHtml(const String& text)
@@ -683,7 +688,7 @@ String escapeHtml(const String& text)
 }
 
 // These maintenance pages must remain usable before index.css has been uploaded.
-String maintenancePageStart(const char* title, const char* subtitle)
+String maintenancePageStart(const __FlashStringHelper* title, const __FlashStringHelper* subtitle)
 {
   String html = F(R"rawliteral(<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -724,7 +729,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #aebe
 
 void sendUploadPage(const String& message)
 {
-  String html = maintenancePageStart("Upload files", "Add or replace files on the device.");
+  String html = maintenancePageStart(F("Upload files"), F("Add or replace files on the device."));
   html += F(R"rawliteral(<section class="card"><div class="eyebrow">Maintenance</div>
 <h2>Upload file</h2><p class="description">Choose a file to upload to the device filesystem. Existing files with the same name will be replaced.</p>)rawliteral");
   if (message.length()) {
@@ -737,7 +742,7 @@ void sendUploadPage(const String& message)
 <input id="upload-file" type="file" name="name" required data-tip="Choose the file to upload">
 <div class="actions"><button class="button primary" type="submit" data-tip="Send the chosen file to the device">Upload file</button>
 </div></form></section></main></body></html>)rawliteral");
-  server.send(200, "text/html; charset=UTF-8", html);
+  server.send(200, F("text/html; charset=UTF-8"), html);
 }
 
 void sendUploadForm()
@@ -753,10 +758,10 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
     Debug(F("Upload file start"));
     String filename = upload.filename;
     if(!filename.startsWith("/")) filename = "/"+filename;
-    Debug("HandleFileUpload Name: " + filename);
+    Debug(String(F("HandleFileUpload Name: ")) + filename);
     fsUploadFile = LittleFS.open(filename, "w");            // Open the file for writing in LittleFS (create if it doesn't exist)
     if (!fsUploadFile) {
-      server.send(500, "text/plain", "500: couldn't create file");
+      server.send_P(500, PSTR("text/plain"), PSTR("500: couldn't create file"));
     }
     filename = String();
   } else if(upload.status == UPLOAD_FILE_WRITE){
@@ -767,11 +772,11 @@ void handleFileUpload(){ // upload a new file to the SPIFFS
     Debug(F("Upload file end"));
     if(fsUploadFile) {                                    // If the file was successfully created
       fsUploadFile.close();                               // Close the file again
-      Debug("HandleFileUpload Size: " + String(upload.totalSize));
-      sendUploadPage(escapeHtml(upload.filename) + " <span>successfully uploaded</span> (" +
-                     String(upload.totalSize) + " bytes).");
+      Debug(String(F("HandleFileUpload Size: ")) + String(upload.totalSize));
+      sendUploadPage(escapeHtml(upload.filename) + F(" <span>successfully uploaded</span> (") +
+                     String(upload.totalSize) + F(" bytes)."));
     } else {
-      server.send(500, "text/plain", "500: couldn't create file");
+      server.send_P(500, PSTR("text/plain"), PSTR("500: couldn't create file"));
     }
   }
 }
@@ -789,33 +794,34 @@ void handleGetConfig()
       configFile.close();
       if (error) {
         Error(F("Failed to read config file"));
-        server.send(500, "application/json", "{\"error\":\"Failed to read config file\"}");
+        server.send_P(500, PSTR("application/json"), PSTR("{\"error\":\"Failed to read config file\"}"));
         return;
       }
     }
   }
 
   // Mask password if present
-  if(json["mqttpass"].is<const char*>()) {
-    json["mqttpass"] = "*****";
+  if(json[F("mqttpass")].is<const char*>()) {
+    json[F("mqttpass")] = F("*****");
   }
-  if(json["wifipass"].is<const char*>()) {
-    json["wifipass"] = "*****";
+  if(json[F("wifipass")].is<const char*>()) {
+    json[F("wifipass")] = F("*****");
   }
   
   // Add runtime info
-  json["debugtomqtt"] = debug;
-  json["infotomqtt"] = infotomqtt;
-  json["heap"] = ESP.getFreeHeap();
-  json["uptime"] = getUptimeString();
-  json["language"] = uiLanguage;
+  json[F("debugtomqtt")] = debug;
+  json[F("infotomqtt")] = infotomqtt;
+  json[F("heap")] = ESP.getFreeHeap();
+  json[F("uptime")] = getUptimeString();
+  json[F("language")] = uiLanguage;
+  json[F("logBufferKB")] = logBufferKB;
 
   // Send output with pretty formatting
   // Use the heap instead of a large stack buffer (ESP8266 stack is only ~4KB)
   String output;
   output.reserve(measureJsonPretty(json) + 1);
   serializeJsonPretty(json, output);
-  server.send(200, "application/json", output);
+  server.send(200, F("application/json"), output);
 }
 
 void handleConfigJsonFile() {
@@ -828,71 +834,71 @@ void handleConfigJsonFile() {
       configFile.close();
       if (!error) {
         // Mask the password
-        json["mqttpass"] = "*****";
-        json["wifipass"] = "*****";
+        json[F("mqttpass")] = F("*****");
+        json[F("wifipass")] = F("*****");
         String output;
         output.reserve(measureJsonPretty(json) + 1);
         serializeJsonPretty(json, output);
-        server.send(200, "application/json", output);
+        server.send(200, F("application/json"), output);
         return;
       }
     } 
   }
-  server.send(404, "application/json", "{\"error\":\"config.json not found\"}");
+  server.send_P(404, PSTR("application/json"), PSTR("{\"error\":\"config.json not found\"}"));
 }
 
-const char* wifiSecurityName(uint8_t encryptionType) {
+const __FlashStringHelper* wifiSecurityName(uint8_t encryptionType) {
   switch (encryptionType) {
-    case ENC_TYPE_NONE: return "Open";
-    case ENC_TYPE_WEP: return "WEP";
-    case ENC_TYPE_TKIP: return "WPA";
-    case ENC_TYPE_CCMP: return "WPA2";
-    case ENC_TYPE_AUTO: return "WPA/WPA2";
-    default: return "Unknown";
+    case ENC_TYPE_NONE: return F("Open");
+    case ENC_TYPE_WEP: return F("WEP");
+    case ENC_TYPE_TKIP: return F("WPA");
+    case ENC_TYPE_CCMP: return F("WPA2");
+    case ENC_TYPE_AUTO: return F("WPA/WPA2");
+    default: return F("Unknown");
   }
 }
 
 void handleStartWifiScan() {
-  server.sendHeader("Cache-Control", "no-store");
+  server.sendHeader(F("Cache-Control"), F("no-store"));
   if (wifiScanRequested && WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
-    server.send(200, "application/json", "{\"status\":\"scanning\"}");
+    server.send_P(200, PSTR("application/json"), PSTR("{\"status\":\"scanning\"}"));
     return;
   }
   if (apMode && apWifiRetryInProgress) {
-    server.send(409, "application/json", "{\"error\":\"WiFi is reconnecting. Please try again.\"}");
+    server.send_P(409, PSTR("application/json"), PSTR("{\"error\":\"WiFi is reconnecting. Please try again.\"}"));
     return;
   }
   if (WiFi.scanNetworks(true) != WIFI_SCAN_RUNNING) {
     wifiScanRequested = false;
-    server.send(500, "application/json", "{\"error\":\"Unable to start WiFi scan.\"}");
+    server.send_P(500, PSTR("application/json"), PSTR("{\"error\":\"Unable to start WiFi scan.\"}"));
     return;
   }
   wifiScanRequested = true;
   wifiScanStartedMillis = millis();
-  server.send(200, "application/json", "{\"status\":\"scanning\"}");
+  server.send_P(200, PSTR("application/json"), PSTR("{\"status\":\"scanning\"}"));
 }
 
 void handleWifiScanResults() {
-  server.sendHeader("Cache-Control", "no-store");
+  server.sendHeader(F("Cache-Control"), F("no-store"));
   if (!wifiScanRequested) {
-    server.send(409, "application/json", "{\"error\":\"No WiFi scan is available. Please scan again.\"}");
+    server.send_P(409, PSTR("application/json"), PSTR("{\"error\":\"No WiFi scan is available. Please scan again.\"}"));
     return;
   }
   int count = WiFi.scanComplete();
   if (count == WIFI_SCAN_RUNNING) {
-    server.send(200, "application/json", "{\"status\":\"scanning\"}");
+    server.send_P(200, PSTR("application/json"), PSTR("{\"status\":\"scanning\"}"));
     return;
   }
   if (count < 0) {
     WiFi.scanDelete();
     wifiScanRequested = false;
-    server.send(500, "application/json", "{\"error\":\"WiFi scan failed. Please try again.\"}");
+    server.send_P(500, PSTR("application/json"), PSTR("{\"error\":\"WiFi scan failed. Please try again.\"}"));
     return;
   }
 
   JsonDocument json;
-  json["status"] = "complete";
-  JsonArray networks = json["networks"].to<JsonArray>();
+  json[F("status")] = F("complete");
+  JsonArray networks = json[F("networks")].to<JsonArray>();
   for (int i = 0; i < count; i++) {
     String ssid = WiFi.SSID(i);
     if (ssid.length() == 0) continue;
@@ -900,19 +906,19 @@ void handleWifiScanResults() {
     int32_t rssi = WiFi.RSSI(i);
     JsonObject network;
     for (JsonObject existing : networks) {
-      if (ssid == existing["ssid"].as<String>()) {
+      if (ssid == existing[F("ssid")].as<String>()) {
         network = existing;
         break;
       }
     }
     if (network.isNull()) {
       network = networks.add<JsonObject>();
-      network["ssid"] = ssid;
-      network["rssi"] = rssi;
-      network["security"] = wifiSecurityName(WiFi.encryptionType(i));
-    } else if (rssi > network["rssi"].as<int32_t>()) {
-      network["rssi"] = rssi;
-      network["security"] = wifiSecurityName(WiFi.encryptionType(i));
+      network[F("ssid")] = ssid;
+      network[F("rssi")] = rssi;
+      network[F("security")] = wifiSecurityName(WiFi.encryptionType(i));
+    } else if (rssi > network[F("rssi")].as<int32_t>()) {
+      network[F("rssi")] = rssi;
+      network[F("security")] = wifiSecurityName(WiFi.encryptionType(i));
     }
   }
   WiFi.scanDelete();
@@ -921,10 +927,10 @@ void handleWifiScanResults() {
   String response;
   if (json.overflowed() || !response.reserve(measureJson(json) + 1) ||
       serializeJson(json, response) == 0) {
-    server.send(500, "application/json", "{\"error\":\"Not enough memory to show WiFi networks.\"}");
+    server.send_P(500, PSTR("application/json"), PSTR("{\"error\":\"Not enough memory to show WiFi networks.\"}"));
     return;
   }
-  server.send(200, "application/json", response);
+  server.send(200, F("application/json"), response);
 }
 
 void handleSaveConfig() {
@@ -933,91 +939,92 @@ void handleSaveConfig() {
 
   // try to deserialize
   JsonDocument json;
-  DeserializationError error = deserializeJson(json, server.arg("plain"));
+  DeserializationError error = deserializeJson(json, server.arg(F("plain")));
   if (error) {
-    Message=String("Invalid JSON: ")+error.f_str();
-    server.send(500, "text/plain", Message.c_str());
+    Message=String(F("Invalid JSON: "))+error.f_str();
+    server.send(500, F("text/plain"), Message.c_str());
     return;
   } else {
-    if (!json["language"].isNull() &&
-        (!json["language"].is<const char*>() ||
-         (json["language"] != "en" && json["language"] != "nl"))) {
-      server.send(400, "text/plain", "Unsupported language");
+    if (!json[F("language")].isNull() &&
+        (!json[F("language")].is<const char*>() ||
+         (json[F("language")] != "en" && json[F("language")] != "nl"))) {
+      server.send_P(400, PSTR("text/plain"), PSTR("Unsupported language"));
       return;
     }
-    if (json["language"].is<const char*>()) uiLanguage = json["language"].as<String>();
+    if (json[F("language")].is<const char*>()) uiLanguage = json[F("language")].as<String>();
 
     // mqtt config
-    usemqtt=json["usemqtt"] | usemqtt;
-    usemqttauthentication=json["usemqttauthentication"] | usemqttauthentication;
-    mqttpersistence=json["mqttretained"];
-    mqttport=json["mqttport"] | 1883;
+    usemqtt=json[F("usemqtt")] | usemqtt;
+    usemqttauthentication=json[F("usemqttauthentication")] | usemqttauthentication;
+    mqttpersistence=json[F("mqttretained")];
+    mqttport=json[F("mqttport")] | 1883;
 
-    if (json["mqttserver"].is<const char*>() ) {
-      mqttserver=json["mqttserver"].as<String>();
+    if (json[F("mqttserver")].is<const char*>() ) {
+      mqttserver=json[F("mqttserver")].as<String>();
     }
 
-    if (json["mqttuser"].is<const char*>() ) {
-      mqttuser=json["mqttuser"].as<String>();
+    if (json[F("mqttuser")].is<const char*>() ) {
+      mqttuser=json[F("mqttuser")].as<String>();
     }
 
-    if (json["mqttpass"]!="*****") {
-      mqttpass=json["mqttpass"].as<String>();
+    if (json[F("mqttpass")]!="*****") {
+      mqttpass=json[F("mqttpass")].as<String>();
     }
 
-    if (json["wifissid"].is<const char*>() ) {
-      wifissid=json["wifissid"].as<String>();
+    if (json[F("wifissid")].is<const char*>() ) {
+      wifissid=json[F("wifissid")].as<String>();
     }
 
-    if (json["wifipass"].is<const char*>() && json["wifipass"]!="*****") {
-      wifipass=json["wifipass"].as<String>();
+    if (json[F("wifipass")].is<const char*>() && json[F("wifipass")]!="*****") {
+      wifipass=json[F("wifipass")].as<String>();
     }
 
-    if (json["mqtttemptopic"].is<const char*>() ) {
-      mqtttemptopic=json["mqtttemptopic"].as<String>();
-    }
-    
-    if (json["mqttoutsidetemptopic"].is<const char*>() ) {
-      mqttoutsidetemptopic=json["mqttoutsidetemptopic"].as<String>();
+    if (json[F("mqtttemptopic")].is<const char*>() ) {
+      mqtttemptopic=json[F("mqtttemptopic")].as<String>();
     }
     
-    debug=json["debugtomqtt"] | debug;
+    if (json[F("mqttoutsidetemptopic")].is<const char*>() ) {
+      mqttoutsidetemptopic=json[F("mqttoutsidetemptopic")].as<String>();
+    }
+    
+    debug=json[F("debugtomqtt")] | debug;
 
-    infotomqtt=json["infotomqtt"] | infotomqtt;
+    infotomqtt=json[F("infotomqtt")] | infotomqtt;
+    logBufferKB = constrain(json[F("logBufferKB")] | logBufferKB, LOG_BUFFER_MIN_KB, LOG_BUFFER_MAX_KB);
 
     // PID Settings
-    KP = json["KP"] | KP;
-    KI = json["KI"] | KI;
-    KD = json["KD"] | KD;
+    KP = json[F("KP")] | KP;
+    KI = json[F("KI")] | KI;
+    KD = json[F("KD")] | KD;
 
     // Boiler Control Settings
-    MinBoilerTemp = json["MinBoilerTemp"] | MinBoilerTemp;
-    MaxBoilerTemp = json["MaxBoilerTemp"] | MaxBoilerTemp;
-    minimumTempDifference = json["minimumTempDifference"] | minimumTempDifference;
-    FrostProtectionSetPoint = json["FrostProtectionSetPoint"] | FrostProtectionSetPoint;
-    BoilerTempAtPlus20 = json["BoilerTempAtPlus20"] | BoilerTempAtPlus20;
-    BoilerTempAtMinus10 = json["BoilerTempAtMinus10"] | BoilerTempAtMinus10;  
-    SwitchHeatingOffAt = json["SwitchHeatingOffAt"] | SwitchHeatingOffAt;
-    ReferenceRoomCompensation = json["ReferenceRoomCompensation"] | ReferenceRoomCompensation;
-    BidirectionalReferenceRoomCompensation = json["BidirectionalReferenceRoomCompensation"] | BidirectionalReferenceRoomCompensation;
-    if (json["Curvature"].is<const char*>() ) {
-      Curvature=getCurvatureIntFromString(json["Curvature"] | "small");
+    MinBoilerTemp = json[F("MinBoilerTemp")] | MinBoilerTemp;
+    MaxBoilerTemp = json[F("MaxBoilerTemp")] | MaxBoilerTemp;
+    minimumTempDifference = json[F("minimumTempDifference")] | minimumTempDifference;
+    FrostProtectionSetPoint = json[F("FrostProtectionSetPoint")] | FrostProtectionSetPoint;
+    BoilerTempAtPlus20 = json[F("BoilerTempAtPlus20")] | BoilerTempAtPlus20;
+    BoilerTempAtMinus10 = json[F("BoilerTempAtMinus10")] | BoilerTempAtMinus10;  
+    SwitchHeatingOffAt = json[F("SwitchHeatingOffAt")] | SwitchHeatingOffAt;
+    ReferenceRoomCompensation = json[F("ReferenceRoomCompensation")] | ReferenceRoomCompensation;
+    BidirectionalReferenceRoomCompensation = json[F("BidirectionalReferenceRoomCompensation")] | BidirectionalReferenceRoomCompensation;
+    if (json[F("Curvature")].is<const char*>() ) {
+      Curvature=getCurvatureIntFromString(json[F("Curvature")] | "small");
     }
 
     // persistent climate mode
-    if (json["climateMode"].is<const char*>() ) {
-      climate_Mode = json["climateMode"].as<String>();
+    if (json[F("climateMode")].is<const char*>() ) {
+      climate_Mode = json[F("climateMode")].as<String>();
     }
-    climate_SetPoint = json["climateSetpoint"] | climate_SetPoint;
-    Weather_Dependent_Mode = json["weatherDependentMode"] | Weather_Dependent_Mode;
-    Holiday_Mode = json["holidayMode"] | Holiday_Mode;
+    climate_SetPoint = json[F("climateSetpoint")] | climate_SetPoint;
+    Weather_Dependent_Mode = json[F("weatherDependentMode")] | Weather_Dependent_Mode;
+    Holiday_Mode = json[F("holidayMode")] | Holiday_Mode;
 
     // Save and restart
     if (!SaveConfig()) {
-      server.send(500, "text/plain", "Failed to save configuration");
+      server.send_P(500, PSTR("text/plain"), PSTR("Failed to save configuration"));
       return;
     }
-    server.send(200, "text/plain", "New Config Saved");
+    server.send_P(200, PSTR("text/plain"), PSTR("New Config Saved"));
     delay(500); // wait for server send to finish
     ESP.restart(); // restart
   }
@@ -1029,12 +1036,12 @@ void handleRemoveConfig() {
   if (LittleFS.exists(CONFIGFILE)) {
     Info(F("Config file exists, removing configfile"));
     LittleFS.remove(CONFIGFILE);
-    server.send(200, "text/plain", "Config file removed");
+    server.send_P(200, PSTR("text/plain"), PSTR("Config file removed"));
     Debug(F("Configfile removed"));
     delay(500); // wait for server send to finish
     ESP.restart(); // restart
   } else {
-    server.send(200, "text/plain", "No config file present to remove");
+    server.send_P(200, PSTR("text/plain"), PSTR("No config file present to remove"));
   } 
 
   return;
@@ -1043,67 +1050,67 @@ void handleRemoveConfig() {
 void handleReset() {
   Info(F("Device reset requested"));
   
-  server.send(200, "text/plain", "Device Reset");
+  server.send_P(200, PSTR("text/plain"), PSTR("Device Reset"));
   delay(500); // wait for server send to finish
   ESP.restart(); // restart
 
   return;
 }
 
-bool endsWith(const char* what, const char* withwhat)
+bool endsWith(const char* what, PGM_P withwhat)
 {
-    int l1 = strlen(withwhat);
+    int l1 = strlen_P(withwhat);
     int l2 = strlen(what);
     if (l1 > l2)
         return 0;
 
-    return strcmp(withwhat, what + (l2 - l1)) == 0;
+    return strcmp_P(what + (l2 - l1), withwhat) == 0;
 }
 
 
 bool serveFile(const char url[])
 {
-  Debug("serveFile(): " + String(url));
+  Debug(String(F("serveFile(): ")) + url);
 
   char path[128];
 
   if (url[strlen(url)-1]=='/') {
-    snprintf(path, sizeof(path), "%sindex.html", url);
+    snprintf_P(path, sizeof(path), PSTR("%sindex.html"), url);
   } else {
-    snprintf(path, sizeof(path), "%s", url);
+    snprintf_P(path, sizeof(path), PSTR("%s"), url);
   }
-  if (strstr(path, ".config.tmp") != nullptr) return false;
+  if (strstr_P(path, PSTR(".config.tmp")) != nullptr) return false;
   if (LittleFS.exists(path))
   {
     File file = LittleFS.open(path, "r");
     if (!file) {
-      Error("Failed to open file: " + String(path));
-      server.send(500, "text/plain", "Failed to open file");
+      Error(String(F("Failed to open file: ")) + path);
+      server.send_P(500, PSTR("text/plain"), PSTR("Failed to open file"));
       return true;
     }
-    const char* contentType = "text/plain";
-    if (server.hasArg("download")) contentType = "application/octet-stream";
-    else if (endsWith(path,".htm") or endsWith(path,".html")) contentType = "text/html; charset=UTF-8";
-    else if (endsWith(path,".css")) contentType = "text/css";
-    else if (endsWith(path,".js")) contentType = "application/javascript";
-    else if (endsWith(path,".png")) contentType = "image/png";
-    else if (endsWith(path,".gif")) contentType = "image/gif";
-    else if (endsWith(path,".jpg")) contentType = "image/jpeg";
-    else if (endsWith(path,".ico")) contentType = "image/x-icon";
-    else if (endsWith(path,".xml")) contentType = "text/xml";
-    else if (endsWith(path,".pdf")) contentType = "application./x-pdf";
-    else if (endsWith(path,".zip")) contentType = "application./x-zip";
-    else if (endsWith(path,".gz")) contentType = "application./x-gzip";
-    else if (endsWith(path,".json")) contentType = "application/json";
-    if (endsWith(path,".htm") || endsWith(path,".html")) {
-      const char* method = server.method() == HTTP_GET ? "GET" : "POST";
-      Info("HTTP page requested: " + String(method) + " " + String(path));
+    const __FlashStringHelper* contentType = F("text/plain");
+    if (server.hasArg(F("download"))) contentType = F("application/octet-stream");
+    else if (endsWith(path,PSTR(".htm")) or endsWith(path,PSTR(".html"))) contentType = F("text/html; charset=UTF-8");
+    else if (endsWith(path,PSTR(".css"))) contentType = F("text/css");
+    else if (endsWith(path,PSTR(".js"))) contentType = F("application/javascript");
+    else if (endsWith(path,PSTR(".png"))) contentType = F("image/png");
+    else if (endsWith(path,PSTR(".gif"))) contentType = F("image/gif");
+    else if (endsWith(path,PSTR(".jpg"))) contentType = F("image/jpeg");
+    else if (endsWith(path,PSTR(".ico"))) contentType = F("image/x-icon");
+    else if (endsWith(path,PSTR(".xml"))) contentType = F("text/xml");
+    else if (endsWith(path,PSTR(".pdf"))) contentType = F("application./x-pdf");
+    else if (endsWith(path,PSTR(".zip"))) contentType = F("application./x-zip");
+    else if (endsWith(path,PSTR(".gz"))) contentType = F("application./x-gzip");
+    else if (endsWith(path,PSTR(".json"))) contentType = F("application/json");
+    if (endsWith(path,PSTR(".htm")) || endsWith(path,PSTR(".html"))) {
+      const __FlashStringHelper* method = server.method() == HTTP_GET ? F("GET") : F("POST");
+      Info(String(F("HTTP page requested: ")) + method + F(" ") + path);
     }
     size_t expected = file.size();
     size_t sent = server.streamFile(file, contentType);
-    Debug("File transfer " + String(path) + ": " + String((unsigned long)sent) +
-          " of " + String((unsigned long)expected) + " bytes" +
-          (sent == expected ? "" : " (incomplete)"));
+    Debug(String(F("File transfer ")) + path + F(": ") + String((unsigned long)sent) +
+          F(" of ") + String((unsigned long)expected) + F(" bytes") +
+          (sent == expected ? F("") : F(" (incomplete)")));
     file.close();
     return true;
   }
@@ -1119,17 +1126,17 @@ void handleFiles() {
     String fileName = dir.fileName();
     if (fileName == "/.config.tmp" || fileName == ".config.tmp") continue;
     JsonObject file = files.add<JsonObject>();
-    file["name"] = fileName.startsWith("/") ? fileName : "/" + fileName;
-    file["size"] = dir.fileSize();
+    file[F("name")] = fileName.startsWith("/") ? fileName : "/" + fileName;
+    file[F("size")] = dir.fileSize();
   }
   String response;
   if (json.overflowed() || !response.reserve(measureJson(json) + 1) ||
       serializeJson(json, response) == 0) {
-    server.send(500, "application/json", "{\"error\":\"Unable to list files\"}");
+    server.send_P(500, PSTR("application/json"), PSTR("{\"error\":\"Unable to list files\"}"));
     return;
   }
-  server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", response);
+  server.sendHeader(F("Cache-Control"), F("no-store"));
+  server.send(200, F("application/json"), response);
 }
 
 bool validFilePath(const String& path) {
@@ -1146,75 +1153,75 @@ bool validFilePath(const String& path) {
 
 void handleRenameFile() {
   JsonDocument json;
-  if (deserializeJson(json, server.arg("plain")) ||
-      !json["path"].is<const char*>() || !json["name"].is<const char*>()) {
-    server.send(400, "text/plain", "Invalid request");
+  if (deserializeJson(json, server.arg(F("plain"))) ||
+      !json[F("path")].is<const char*>() || !json[F("name")].is<const char*>()) {
+    server.send_P(400, PSTR("text/plain"), PSTR("Invalid request"));
     return;
   }
-  String path = json["path"].as<String>();
-  String name = json["name"].as<String>();
+  String path = json[F("path")].as<String>();
+  String name = json[F("name")].as<String>();
   String target = path.substring(0, path.lastIndexOf('/') + 1) + name;
   if (!validFilePath(path) || !validFilePath(target) || name.indexOf('/') >= 0 ||
       name == "." || name == "..") {
-    server.send(400, "text/plain", "Invalid filename");
+    server.send_P(400, PSTR("text/plain"), PSTR("Invalid filename"));
   } else if (!LittleFS.exists(path)) {
-    server.send(404, "text/plain", "File not found");
+    server.send_P(404, PSTR("text/plain"), PSTR("File not found"));
   } else if (LittleFS.exists(target)) {
-    server.send(409, "text/plain", "A file with that name already exists");
+    server.send_P(409, PSTR("text/plain"), PSTR("A file with that name already exists"));
   } else if (!LittleFS.rename(path, target)) {
-    server.send(500, "text/plain", "Could not rename file");
+    server.send_P(500, PSTR("text/plain"), PSTR("Could not rename file"));
   } else {
-    server.send(200, "text/plain", "File renamed");
+    server.send_P(200, PSTR("text/plain"), PSTR("File renamed"));
   }
 }
 
 void handleDeleteFile() {
   JsonDocument json;
-  if (deserializeJson(json, server.arg("plain")) || !json["path"].is<const char*>()) {
-    server.send(400, "text/plain", "Invalid request");
+  if (deserializeJson(json, server.arg(F("plain"))) || !json[F("path")].is<const char*>()) {
+    server.send_P(400, PSTR("text/plain"), PSTR("Invalid request"));
     return;
   }
-  String path = json["path"].as<String>();
+  String path = json[F("path")].as<String>();
   if (!validFilePath(path)) {
-    server.send(400, "text/plain", "Invalid filename");
+    server.send_P(400, PSTR("text/plain"), PSTR("Invalid filename"));
   } else if (!LittleFS.exists(path)) {
-    server.send(404, "text/plain", "File not found");
+    server.send_P(404, PSTR("text/plain"), PSTR("File not found"));
   } else if (!LittleFS.remove(path)) {
-    server.send(500, "text/plain", "Could not delete file");
+    server.send_P(500, PSTR("text/plain"), PSTR("Could not delete file"));
   } else {
-    server.send(200, "text/plain", "File deleted");
+    server.send_P(200, PSTR("text/plain"), PSTR("File deleted"));
   }
 }
 
 void handleDelete() {
-  if (server.hasArg("file")) {
-    String fileName = server.arg("file");
+  if (server.hasArg(F("file"))) {
+    String fileName = server.arg(F("file"));
     if (LittleFS.remove("/" + fileName)) {
-      server.send(200, "text/html", "<meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><script src=\"/navigation.js\" defer></script><p>File deleted. <a href=\"/dir\">Back to dir</a></p>");
+      server.send_P(200, PSTR("text/html"), PSTR("<meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><script src=\"/navigation.js\" defer></script><p>File deleted. <a href=\"/dir\">Back to dir</a></p>"));
     } else {
-      server.send(200, "text/html", "<meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><script src=\"/navigation.js\" defer></script><p>Failed to delete file. <a href=\"/dir\">Back to dir</a></p>");
+      server.send_P(200, PSTR("text/html"), PSTR("<meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><script src=\"/navigation.js\" defer></script><p>Failed to delete file. <a href=\"/dir\">Back to dir</a></p>"));
     }
   } else {
-    server.send(400, "text/plain", "Missing file parameter");
+    server.send_P(400, PSTR("text/plain"), PSTR("Missing file parameter"));
   }
 }
 
 void handleNotFound()
 {
-  Debug("HTTP request not matched: " + server.uri());
+  Debug(String(F("HTTP request not matched: ")) + server.uri());
   String path = server.uri();
   path.replace("+", "%2B");
   path = ESP8266WebServer::urlDecode(path);
   // Captive-portal probes and the root open settings in hotspot mode.
-  if (apMode && (path == "/" || path == "/generate_204" || path == "/hotspot-detect.html")) {
-    if (LittleFS.exists("/settings.html")) {
-      Info("HTTP page requested via captive portal: " + server.uri() +
-           " -> /settings.html");
-      server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/settings.html", true);
-      server.send(302, "text/plain", "");
+  if (apMode && (path == "/" || path == F("/generate_204") || path == F("/hotspot-detect.html"))) {
+    if (LittleFS.exists(F("/settings.html"))) {
+      Info(String(F("HTTP page requested via captive portal: ")) + server.uri() +
+           F(" -> /settings.html"));
+      server.sendHeader(F("Location"), String(F("http://")) + WiFi.softAPIP().toString() + F("/settings.html"), true);
+      server.send_P(302, PSTR("text/plain"), PSTR(""));
     } else {
-      server.send(200, "text/html; charset=UTF-8",
-                  "Settings page not found. <a href=\"/upload\">Click here to upload the GUI files</a>.");
+      server.send_P(200, PSTR("text/html; charset=UTF-8"),
+                    PSTR("Settings page not found. <a href=\"/upload\">Click here to upload the GUI files</a>."));
     }
     return;
   }
@@ -1225,7 +1232,7 @@ void handleNotFound()
   }
   if (!serveFile(path.c_str()))
   {
-    sendUploadPage("File not found. Upload the missing file.");
+    sendUploadPage(F("File not found. Upload the missing file."));
   }
 }
 
@@ -1265,49 +1272,50 @@ void readConfig()
       JsonDocument json;
       auto deserializeError = deserializeJson(json, buf.get(), size);
       if (!deserializeError) {
-        uiLanguage = json["language"] == "nl" ? "nl" : "en";
+        uiLanguage = json[F("language")] == "nl" ? "nl" : "en";
         // mqtt config
-        usemqtt = json["usemqtt"].is<bool>() ? json["usemqtt"].as<bool>() : DEFAULT_USEMQTT;
-        usemqttauthentication = json["usemqttauthentication"].is<bool>() ? json["usemqttauthentication"].as<bool>() : DEFAULT_USEMQTTAUTH;
-        mqttserver = json["mqttserver"].is<String>() ? json["mqttserver"].as<String>() : String(DEFAULT_MQTTSERVER);
-        mqttport = json["mqttport"].is<int>() ? json["mqttport"].as<int>() : DEFAULT_MQTTPORT;
-        mqttuser = json["mqttuser"].is<String>() ? json["mqttuser"].as<String>() : String(DEFAULT_MQTTUSER);
-        mqttpass = json["mqttpass"].is<String>() ? json["mqttpass"].as<String>() : String(DEFAULT_MQTTPASS);
-        wifissid = json["wifissid"].is<String>() ? json["wifissid"].as<String>() : String("");
-        wifipass = json["wifipass"].is<String>() ? json["wifipass"].as<String>() : String("");
-        mqttpersistence = json["mqttretained"].is<bool>() ? json["mqttretained"].as<bool>() : DEFAULT_MQTTPERSISTENCE;
-        mqtttemptopic = json["mqtttemptopic"].is<String>() ? json["mqtttemptopic"].as<String>() : String(DEFAULT_MQTTTEMP_TOPIC);
-        mqttoutsidetemptopic = json["mqttoutsidetemptopic"].is<String>() ? json["mqttoutsidetemptopic"].as<String>() : String(DEFAULT_MQTTOUTSIDETEMP_TOPIC);
+        usemqtt = json[F("usemqtt")].is<bool>() ? json[F("usemqtt")].as<bool>() : DEFAULT_USEMQTT;
+        usemqttauthentication = json[F("usemqttauthentication")].is<bool>() ? json[F("usemqttauthentication")].as<bool>() : DEFAULT_USEMQTTAUTH;
+        mqttserver = json[F("mqttserver")].is<String>() ? json[F("mqttserver")].as<String>() : String(DEFAULT_MQTTSERVER);
+        mqttport = json[F("mqttport")].is<int>() ? json[F("mqttport")].as<int>() : DEFAULT_MQTTPORT;
+        mqttuser = json[F("mqttuser")].is<String>() ? json[F("mqttuser")].as<String>() : String(DEFAULT_MQTTUSER);
+        mqttpass = json[F("mqttpass")].is<String>() ? json[F("mqttpass")].as<String>() : String(DEFAULT_MQTTPASS);
+        wifissid = json[F("wifissid")].is<String>() ? json[F("wifissid")].as<String>() : String("");
+        wifipass = json[F("wifipass")].is<String>() ? json[F("wifipass")].as<String>() : String("");
+        mqttpersistence = json[F("mqttretained")].is<bool>() ? json[F("mqttretained")].as<bool>() : DEFAULT_MQTTPERSISTENCE;
+        mqtttemptopic = json[F("mqtttemptopic")].is<String>() ? json[F("mqtttemptopic")].as<String>() : String(DEFAULT_MQTTTEMP_TOPIC);
+        mqttoutsidetemptopic = json[F("mqttoutsidetemptopic")].is<String>() ? json[F("mqttoutsidetemptopic")].as<String>() : String(DEFAULT_MQTTOUTSIDETEMP_TOPIC);
 
-        debug = json["debugtomqtt"].is<bool>() ? json["debugtomqtt"].as<bool>() : DEFAULT_DEBUG;
+        debug = json[F("debugtomqtt")].is<bool>() ? json[F("debugtomqtt")].as<bool>() : DEFAULT_DEBUG;
 
-        infotomqtt = json["infotomqtt"].is<bool>() ? json["infotomqtt"].as<bool>() : DEFAULT_INFOTOMQTT;
+        infotomqtt = json[F("infotomqtt")].is<bool>() ? json[F("infotomqtt")].as<bool>() : DEFAULT_INFOTOMQTT;
+        logBufferKB = constrain(json[F("logBufferKB")] | LOG_BUFFER_DEFAULT_KB, LOG_BUFFER_MIN_KB, LOG_BUFFER_MAX_KB);
 
         // PID Settings
-        KP = json["KP"].is<float>() ? json["KP"].as<float>() : DEFAULT_KP;
-        KI = json["KI"].is<float>() ? json["KI"].as<float>() : DEFAULT_KI;
-        KD = json["KD"].is<float>() ? json["KD"].as<float>() : DEFAULT_KD;
+        KP = json[F("KP")].is<float>() ? json[F("KP")].as<float>() : DEFAULT_KP;
+        KI = json[F("KI")].is<float>() ? json[F("KI")].as<float>() : DEFAULT_KI;
+        KD = json[F("KD")].is<float>() ? json[F("KD")].as<float>() : DEFAULT_KD;
 
         // Boiler Control Settings
-        MinBoilerTemp = json["MinBoilerTemp"].is<float>() ? json["MinBoilerTemp"].as<float>() : DEFAULT_MINBOILERTEMP;
-        MaxBoilerTemp = json["MaxBoilerTemp"].is<float>() ? json["MaxBoilerTemp"].as<float>() : DEFAULT_MAXBOILERTEMP;
-        minimumTempDifference = json["minimumTempDifference"].is<float>() ? json["minimumTempDifference"].as<float>() : DEFAULT_MINIMUMTEMPDIFFERENCE;
-        FrostProtectionSetPoint = json["FrostProtectionSetPoint"].is<float>() ? json["FrostProtectionSetPoint"].as<float>() : DEFAULT_FROSTPROTECTIONSETPOINT;
-        BoilerTempAtPlus20 = json["BoilerTempAtPlus20"].is<float>() ? json["BoilerTempAtPlus20"].as<float>() : DEFAULT_BOILERTEMPATPLUS20;
-        BoilerTempAtMinus10 = json["BoilerTempAtMinus10"].is<float>() ? json["BoilerTempAtMinus10"].as<float>() : DEFAULT_BOILERTEMPATMINUS10;
-        Curvature = getCurvatureIntFromString(json["Curvature"].is<String>() ? json["Curvature"].as<String>() : String(DEFAULT_CURVATURE_STRING));
-        SwitchHeatingOffAt = json["SwitchHeatingOffAt"].is<float>() ? json["SwitchHeatingOffAt"].as<float>() : DEFAULT_SWITCHHEATINGOFFAT;
-        ReferenceRoomCompensation = json["ReferenceRoomCompensation"].is<float>() ? json["ReferenceRoomCompensation"].as<float>() : DEFAULT_REFERENCEROOMCOMPENSATION;
-        BidirectionalReferenceRoomCompensation = json["BidirectionalReferenceRoomCompensation"].is<bool>() ? json["BidirectionalReferenceRoomCompensation"].as<bool>() : DEFAULT_BIDIRECTIONAL_REFERENCEROOMCOMPENSATION;
+        MinBoilerTemp = json[F("MinBoilerTemp")].is<float>() ? json[F("MinBoilerTemp")].as<float>() : DEFAULT_MINBOILERTEMP;
+        MaxBoilerTemp = json[F("MaxBoilerTemp")].is<float>() ? json[F("MaxBoilerTemp")].as<float>() : DEFAULT_MAXBOILERTEMP;
+        minimumTempDifference = json[F("minimumTempDifference")].is<float>() ? json[F("minimumTempDifference")].as<float>() : DEFAULT_MINIMUMTEMPDIFFERENCE;
+        FrostProtectionSetPoint = json[F("FrostProtectionSetPoint")].is<float>() ? json[F("FrostProtectionSetPoint")].as<float>() : DEFAULT_FROSTPROTECTIONSETPOINT;
+        BoilerTempAtPlus20 = json[F("BoilerTempAtPlus20")].is<float>() ? json[F("BoilerTempAtPlus20")].as<float>() : DEFAULT_BOILERTEMPATPLUS20;
+        BoilerTempAtMinus10 = json[F("BoilerTempAtMinus10")].is<float>() ? json[F("BoilerTempAtMinus10")].as<float>() : DEFAULT_BOILERTEMPATMINUS10;
+        Curvature = getCurvatureIntFromString(json[F("Curvature")].is<String>() ? json[F("Curvature")].as<String>() : String(DEFAULT_CURVATURE_STRING));
+        SwitchHeatingOffAt = json[F("SwitchHeatingOffAt")].is<float>() ? json[F("SwitchHeatingOffAt")].as<float>() : DEFAULT_SWITCHHEATINGOFFAT;
+        ReferenceRoomCompensation = json[F("ReferenceRoomCompensation")].is<float>() ? json[F("ReferenceRoomCompensation")].as<float>() : DEFAULT_REFERENCEROOMCOMPENSATION;
+        BidirectionalReferenceRoomCompensation = json[F("BidirectionalReferenceRoomCompensation")].is<bool>() ? json[F("BidirectionalReferenceRoomCompensation")].as<bool>() : DEFAULT_BIDIRECTIONAL_REFERENCEROOMCOMPENSATION;
 
         // persistent climate mode
-        climate_Mode = json["climateMode"].is<String>() ? json["climateMode"].as<String>() : String(DEFAULT_CLIMATE_MODE);
+        climate_Mode = json[F("climateMode")].is<String>() ? json[F("climateMode")].as<String>() : String(DEFAULT_CLIMATE_MODE);
         if (climate_Mode.equals("null")) {
           climate_Mode = String(DEFAULT_CLIMATE_MODE);
         }
-        climate_SetPoint = json["climateSetpoint"].is<float>() ? json["climateSetpoint"].as<float>() : DEFAULT_CLIMATE_SETPOINT;
-        Weather_Dependent_Mode = json["weatherDependentMode"].is<bool>() ? json["weatherDependentMode"].as<bool>() : DEFAULT_WEATHERDEPENDENTMODE;
-        Holiday_Mode = json["holidayMode"].is<bool>() ? json["holidayMode"].as<bool>() : DEFAULT_HOLIDAYMODE;
+        climate_SetPoint = json[F("climateSetpoint")].is<float>() ? json[F("climateSetpoint")].as<float>() : DEFAULT_CLIMATE_SETPOINT;
+        Weather_Dependent_Mode = json[F("weatherDependentMode")].is<bool>() ? json[F("weatherDependentMode")].as<bool>() : DEFAULT_WEATHERDEPENDENTMODE;
+        Holiday_Mode = json[F("holidayMode")].is<bool>() ? json[F("holidayMode")].as<bool>() : DEFAULT_HOLIDAYMODE;
         configFile.close();
         Info(F("Configuration loaded"));
         return;
@@ -1333,6 +1341,7 @@ void readConfig()
   mqttoutsidetemptopic = DEFAULT_MQTTOUTSIDETEMP_TOPIC;
   debug = DEFAULT_DEBUG;
   infotomqtt = DEFAULT_INFOTOMQTT;
+  logBufferKB = LOG_BUFFER_DEFAULT_KB;
   KP = DEFAULT_KP;
   KI = DEFAULT_KI;
   KD = DEFAULT_KD;
@@ -1361,41 +1370,42 @@ bool SaveConfig()
   Debug(F("SaveConfig()"));
 
   // mqtt config
-  json["usemqtt"] = usemqtt;
-  json["usemqttauthentication"] = usemqttauthentication;
-  json["mqttserver"] = mqttserver; 
-  json["mqttport"] = mqttport;
-  json["mqttuser"] = mqttuser;
-  json["mqttpass"] = mqttpass;
-  json["wifissid"] = wifissid;
-  json["wifipass"] = wifipass;
-  json["mqttretained"] = mqttpersistence;
-  json["mqtttemptopic"] = mqtttemptopic;
-  json["mqttoutsidetemptopic"] = mqttoutsidetemptopic;
-  json["debugtomqtt"] = debug;
-  json["infotomqtt"] = infotomqtt;
-  json["language"] = uiLanguage;
+  json[F("usemqtt")] = usemqtt;
+  json[F("usemqttauthentication")] = usemqttauthentication;
+  json[F("mqttserver")] = mqttserver; 
+  json[F("mqttport")] = mqttport;
+  json[F("mqttuser")] = mqttuser;
+  json[F("mqttpass")] = mqttpass;
+  json[F("wifissid")] = wifissid;
+  json[F("wifipass")] = wifipass;
+  json[F("mqttretained")] = mqttpersistence;
+  json[F("mqtttemptopic")] = mqtttemptopic;
+  json[F("mqttoutsidetemptopic")] = mqttoutsidetemptopic;
+  json[F("debugtomqtt")] = debug;
+  json[F("infotomqtt")] = infotomqtt;
+  json[F("language")] = uiLanguage;
+  json[F("logBufferKB")] = logBufferKB;
 
   // add/change the Climate settings
-  json["climateMode"] = climate_Mode;
-  json["climateSetpoint"] = climate_SetPoint;
-  json["weatherDependentMode"] = Weather_Dependent_Mode;
-  json["holidayMode"] = Holiday_Mode;
+  json[F("climateMode")] = climate_Mode;
+  json[F("climateSetpoint")] = climate_SetPoint;
+  json[F("weatherDependentMode")] = Weather_Dependent_Mode;
+  json[F("holidayMode")] = Holiday_Mode;
 
   // add boiler control settings
-  json["MinBoilerTemp"] = MinBoilerTemp;
-  json["MaxBoilerTemp"] = MaxBoilerTemp;
-  json["minimumTempDifference"] = minimumTempDifference;
-  json["FrostProtectionSetPoint"] = FrostProtectionSetPoint;
-  json["BoilerTempAtPlus20"] = BoilerTempAtPlus20;
-  json["BoilerTempAtMinus10"] = BoilerTempAtMinus10;
-  json["Curvature"] = Curvature;
-  json["SwitchHeatingOffAt"] = SwitchHeatingOffAt;
-  json["ReferenceRoomCompensation"] = ReferenceRoomCompensation;
-  json["BidirectionalReferenceRoomCompensation"] = BidirectionalReferenceRoomCompensation;
-  json["KP"] = KP;
-  json["KI"] = KI;
-  json["KD"] = KD;
+  json[F("MinBoilerTemp")] = MinBoilerTemp;
+  json[F("MaxBoilerTemp")] = MaxBoilerTemp;
+  json[F("minimumTempDifference")] = minimumTempDifference;
+  json[F("FrostProtectionSetPoint")] = FrostProtectionSetPoint;
+  json[F("BoilerTempAtPlus20")] = BoilerTempAtPlus20;
+  json[F("BoilerTempAtMinus10")] = BoilerTempAtMinus10;
+  json[F("Curvature")] = Curvature;
+  json[F("SwitchHeatingOffAt")] = SwitchHeatingOffAt;
+  json[F("ReferenceRoomCompensation")] = ReferenceRoomCompensation;
+  json[F("BidirectionalReferenceRoomCompensation")] = BidirectionalReferenceRoomCompensation;
+  json[F("KP")] = KP;
+  json[F("KI")] = KI;
+  json[F("KD")] = KD;
 
   File configFile = LittleFS.open("/.config.tmp", "w");
   if (!configFile) {
@@ -1827,16 +1837,16 @@ void handleSetBoilerStatus() {
 
     if (stateKnown) {
       if (CentralHeating != previousCentralHeating) {
-        Info("Central heating " + String(CentralHeating ? "activated" : "deactivated"));
+        Info(String(F("Central heating ")) + (CentralHeating ? F("activated") : F("deactivated")));
       }
       if (HotWater != previousHotWater) {
-        Info("Hot water " + String(HotWater ? "activated" : "deactivated"));
+        Info(String(F("Hot water ")) + (HotWater ? F("activated") : F("deactivated")));
       }
       if (Cooling != previousCooling) {
-        Info("Cooling " + String(Cooling ? "activated" : "deactivated"));
+        Info(String(F("Cooling ")) + (Cooling ? F("activated") : F("deactivated")));
       }
       if (Flame != previousFlame) {
-        Info("Boiler flame " + String(Flame ? "on" : "off"));
+        Info(String(F("Boiler flame ")) + (Flame ? F("on") : F("off")));
       }
       if (Fault != previousFault) {
         if (Fault) {
@@ -1853,17 +1863,17 @@ void handleSetBoilerStatus() {
     previousFault = Fault;
     stateKnown = true;
 
-    String boilerTemperature = boilerTemperatureValid ? String(boiler_Temperature, 1) + " C" : "n/a";
-    String outsideTemperature = selectOutsideTemperature() ? String(outside_Temperature, 1) + " C" : "n/a";
-    Debug("OpenTherm | CH: " + String(CentralHeating ? "on" : "off") +
-          " (request: " + String(enableCentralHeating ? "on" : "off") +
-          ") | Hot water: " + String(HotWater ? "on" : "off") +
-          " | Cooling: " + String(Cooling ? "on" : "off") +
-          " | Flame: " + String(Flame ? "on" : "off") +
-          " | Fault: " + String(Fault ? "on" : "off") +
-          " | Boiler: " + boilerTemperature +
-          " | Setpoint: " + String(boiler_SetPoint, 1) + " C" +
-          " | Outside: " + outsideTemperature);
+    String boilerTemperature = boilerTemperatureValid ? String(boiler_Temperature, 1) + F(" C") : String(F("n/a"));
+    String outsideTemperature = selectOutsideTemperature() ? String(outside_Temperature, 1) + F(" C") : String(F("n/a"));
+    Debug(String(F("OpenTherm | CH: ")) + (CentralHeating ? F("on") : F("off")) +
+          F(" (request: ") + (enableCentralHeating ? F("on") : F("off")) +
+          F(") | Hot water: ") + (HotWater ? F("on") : F("off")) +
+          F(" | Cooling: ") + (Cooling ? F("on") : F("off")) +
+          F(" | Flame: ") + (Flame ? F("on") : F("off")) +
+          F(" | Fault: ") + (Fault ? F("on") : F("off")) +
+          F(" | Boiler: ") + boilerTemperature +
+          F(" | Setpoint: ") + String(boiler_SetPoint, 1) + F(" C") +
+          F(" | Outside: ") + outsideTemperature);
 
     // modulation is reported on the switches, so make sure we have modulation value as well
     modulation = ot.getModulation();
@@ -1891,7 +1901,7 @@ void handleSetBoilerStatus() {
     if (responseStatus == OpenThermResponseStatus::NONE) {
       Debug(F("Opentherm Error: OpenTherm is not initialized"));
     } else if (responseStatus == OpenThermResponseStatus::INVALID) {
-      Debug("Opentherm Error: Invalid response " + String(response, HEX));
+      Debug(String(F("Opentherm Error: Invalid response ")) + String(response, HEX));
     } else if (responseStatus == OpenThermResponseStatus::TIMEOUT) {
       Debug(F("Opentherm Error: Response timeout"));
     } else {
@@ -1928,14 +1938,14 @@ void handleGetOutSideTemp(){
 void handleSetBoilerTemperature()
 {
   // Set the boiler temperature
-  Debug("ot.setBoilerTemperature("+String(boiler_SetPoint)+")");
+  Debug(String(F("ot.setBoilerTemperature("))+String(boiler_SetPoint)+F(")"));
   ot.setBoilerTemperature(boiler_SetPoint);
 }
 
 void handleSetDHWSetpoint()
 {
   // Set the DHW setpoint
-  Debug("ot.setDHWSetpoint("+String(dhw_SetPoint)+")"); 
+  Debug(String(F("ot.setDHWSetpoint("))+String(dhw_SetPoint)+F(")")); 
   ot.setDHWSetpoint(dhw_SetPoint);
 }
 
@@ -2029,7 +2039,7 @@ void handleGetFaultCode()
   static unsigned long rejectedResponse = 0;
   if (!faultCodeValid && response != rejectedResponse) {
     rejectedResponse = response;
-    Info("No fault code from boiler, response 0x" + String(response, HEX));
+    Info(String(F("No fault code from boiler, response 0x")) + String(response, HEX));
   }
 
   // Check if we have to send to MQTT
@@ -2115,7 +2125,7 @@ String ClimateStateTopic(const char* name) { return host + "/climate/"     + nam
 
 
 void LogMQTT(const char* topic, const char* payloadstr, const char* length, const char* logtext) {
-  Error("ERROR: Unknown Message ("+String(payloadstr)+") with length "+String(length)+" received on topic "+String(topic)+", with log "+String(logtext));
+  Error(String(F("ERROR: Unknown Message ("))+payloadstr+F(") with length ")+length+F(" received on topic ")+topic+F(", with log ")+logtext);
 }
 
 bool HandleClimateMode(const char* mode)
@@ -2128,7 +2138,7 @@ bool HandleClimateMode(const char* mode)
     InitPID();
 
     if (String(mode).equals("off") or String(mode).equals("heat") or String(mode).equals("cool") or String(mode).equals("auto")) {
-      Info("Climate mode changed to " + String(mode));
+      Info(String(F("Climate mode changed to ")) + mode);
       climate_Mode=mode;
       if (String(mode).equals("off")) {
         // when setting to off, also correct boiler setpoint to prevent unwanted heating
@@ -2166,7 +2176,7 @@ void SetMQTTTemperature(float value) {
 
   // additional actions if first time received
   if (!insideTemperatureReceived) {
-    Info("First temperature ("+String(value)+") received, ready for climate mode");
+    Info(String(F("First temperature ("))+String(value)+F(") received, ready for climate mode"));
     insideTemperatureReceived=true; // Make sure we do this only once ;-)
     InitPID();
   }
@@ -2179,7 +2189,7 @@ void SetMQTTOutsideTemperature(float value) {
 
   // additional actions if first time received
   if (!outsideTemperatureReceived) {
-    Info("First outside temperature ("+String(value)+") received, ready for weather dependent mode");
+    Info(String(F("First outside temperature ("))+String(value)+F(") received, ready for weather dependent mode"));
     outsideTemperatureReceived=true; // Make sure we do this only once ;-)
 
     // this is our first measurement, initialize the array
@@ -2252,8 +2262,8 @@ bool HandleSwitch(bool *Switch, bool *mqtt_switch, const char* mode)
 bool handleMQTTLogLevel(LogLevel level, bool& mqttState, const char* mode) {
   bool succeeded = HandleSwitch(&logLevelEnabled(level), &mqttState, mode);
   if (succeeded) {
-    Info(String(logLevelName(level)) + " logging " +
-         (logLevelEnabled(level) ? "enabled" : "disabled"));
+    Info(String(logLevelName(level)) + F(" logging ") +
+         (logLevelEnabled(level) ? F("enabled") : F("disabled")));
   }
   return succeeded;
 }
@@ -2263,7 +2273,7 @@ bool handleClimateSetpoint(float setpoint) {
     climate_SetPoint=setpoint;
     InitPID();
     DelayedSaveConfig();
-    if (changed) Info("Climate setpoint changed to " + String(setpoint, 1) + " C");
+    if (changed) Info(String(F("Climate setpoint changed to ")) + String(setpoint, 1) + F(" C"));
   return true;
 }
 
@@ -2272,7 +2282,7 @@ bool SetBoilerVar(float& BoilerVar, const char* Payload) {
   bool changed = fabs(BoilerVar - newValue) > 0.001;
   BoilerVar = newValue;
   DelayedSaveConfig();
-  if (changed) Info("Boiler setting updated to " + String(newValue, 2));
+  if (changed) Info(String(F("Boiler setting updated to ")) + String(newValue, 2));
   return true;
 }
 
@@ -2311,13 +2321,13 @@ int getIdxFromPayload(const char* payload) {
   JsonDocument doc;
   DeserializationError error = deserializeJson(doc, payload);
   if (error) {
-    Error("Failed to parse JSON payload: " + String(error.c_str()));
+    Error(String(F("Failed to parse JSON payload: ")) + error.c_str());
     return -1; // Return -1 if parsing fails
   }
   
   // Check if idx exists and is an integer
-  if (doc["idx"].is<int>()) {
-    return doc["idx"].as<int>();
+  if (doc[F("idx")].is<int>()) {
+    return doc[F("idx")].as<int>();
   }
   
   Error(F("No valid idx found in payload"));
@@ -2327,7 +2337,7 @@ int getIdxFromPayload(const char* payload) {
 // Handler for Domoticz device readings
 void handleDomoticzOutputTopic(const String& value, const char* payloadstr) {
   int idx = getIdxFromPayload(payloadstr);
-  Debug("Received domoticz device reading: "+String(idx)+","+String(payloadstr));
+  Debug(String(F("Received domoticz device reading: "))+String(idx)+F(",")+payloadstr);
   if (mqtttemptopic.equals(String(idx))) {
     SetMQTTTemperature(value.toFloat());
   }
@@ -2362,13 +2372,13 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   memcpy(payloadstr, payload, copyLen);
   payloadstr[copyLen] = '\0';
   if (length > maxPayload) {
-    Error("MQTT payload truncated: received " + String(length) + " bytes");
+    Error(String(F("MQTT payload truncated: received ")) + String(length) + F(" bytes"));
   }
 
   String value = extractRelevantStringFromPayload(payloadstr);
 
   if (!topicstr.equals(domoticzoutputtopic)) { // prevent flooding debug log with updates from domoticzdevices
-    Debug("Received message on topic ["+topicstr+"], payload: ["+payloadstr+"]");
+    Debug(String(F("Received message on topic ["))+topicstr+F("], payload: [")+payloadstr+F("]"));
   }
 
   // Assume unsuccesful command 
@@ -2393,14 +2403,14 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   // Handle Enable Hotwater switch command
   } else if (topicstr.equals(CommandTopic(EnableHotWater_Name))) {
     CommandSucceeded=HandleSwitch(&enableHotWater, &mqtt_enable_HotWater, value.c_str());
-    if (CommandSucceeded) Info("Domestic hot water " + String(enableHotWater ? "enabled" : "disabled"));
+    if (CommandSucceeded) Info(String(F("Domestic hot water ")) + (enableHotWater ? F("enabled") : F("disabled")));
 
   // Weather Dependent Mode command
   } else if (topicstr.equals(CommandTopic(Weather_Dependent_Mode_Name))) {
     CommandSucceeded=HandleSwitch(&Weather_Dependent_Mode, &mqtt_Weather_Dependent_Mode, value.c_str());
     if (CommandSucceeded) {
       InitPID();
-      Info("Weather-dependent mode " + String(Weather_Dependent_Mode ? "enabled" : "disabled"));
+      Info(String(F("Weather-dependent mode ")) + (Weather_Dependent_Mode ? F("enabled") : F("disabled")));
     }
 
   // Holiday Mode command
@@ -2408,7 +2418,7 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
     CommandSucceeded=HandleSwitch(&Holiday_Mode, &mqtt_Holiday_Mode, value.c_str());
     if (CommandSucceeded) {
       InitPID();
-      Info("Holiday mode " + String(Holiday_Mode ? "enabled" : "disabled"));
+      Info(String(F("Holiday mode ")) + (Holiday_Mode ? F("enabled") : F("disabled")));
     }
 
   // Handle debug switch command
@@ -2422,15 +2432,15 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
   // Handle bidirectional reference room compensation switch command
   } else if (topicstr.equals(CommandTopic(BidirectionalReferenceRoomCompensation_Name))) {
     CommandSucceeded=HandleSwitch(&BidirectionalReferenceRoomCompensation, &mqtt_BidirectionalReferenceRoomCompensation, value.c_str());
-    if (CommandSucceeded) Info("Bidirectional reference-room compensation " +
-                               String(BidirectionalReferenceRoomCompensation ? "enabled" : "disabled"));
+    if (CommandSucceeded) Info(String(F("Bidirectional reference-room compensation ")) +
+                               (BidirectionalReferenceRoomCompensation ? F("enabled") : F("disabled")));
 
   // DHW Setpoint temperature commands
   } else if (topicstr.equals(SetpointCommandTopic(DHW_Setpoint_Name))) {
     float newSetpoint = String(payloadstr).toFloat();
     if (fabs(dhw_SetPoint - newSetpoint) > 0.001) {
       dhw_SetPoint = newSetpoint;
-      Info("DHW setpoint changed to " + String(dhw_SetPoint, 1) + " C");
+      Info(String(F("DHW setpoint changed to ")) + String(dhw_SetPoint, 1) + F(" C"));
     }
     DelayedSaveConfig();
     CommandSucceeded=true; // we handled the command
@@ -2470,16 +2480,16 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
     int newCurvature = getCurvatureIntFromString(payloadstr);
     if (newCurvature != Curvature) {
       Curvature = newCurvature;
-      Info("Weather-control curvature changed to " + String(getCurvatureStringFromInt(Curvature)));
+      Info(String(F("Weather-control curvature changed to ")) + getCurvatureStringFromInt(Curvature));
     }
     DelayedSaveConfig();
     CommandSucceeded=true;
   } else if (topicstr.equals(String(host)+"/text/"+String(MQTT_TempTopic_Name)+"/set")) {
     CommandSucceeded = handleMQTTTopicChange(mqtttemptopic, value);
-    if (CommandSucceeded) Info("Room temperature MQTT topic changed to " + value);
+    if (CommandSucceeded) Info(String(F("Room temperature MQTT topic changed to ")) + value);
   }
   else if (topicstr.equals(String(host)+"/text/"+String(MQTT_OutsideTempTopic_Name)+"/set")) {
-    Info("Setting outsideTempTopic to "+String(payloadstr));
+    Info(String(F("Setting outsideTempTopic to "))+payloadstr);
     CommandSucceeded = handleMQTTTopicChange(mqttoutsidetemptopic, value);
 
   } else if (topicstr.equals(host+"/button/"+String(Reset_Device_Name)+"/set")) {
@@ -2497,9 +2507,9 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
     LogMQTT(topicstr.c_str(),payloadstr,String(length).c_str(),"unknown topic");
   }
   if (CommandSucceeded) {
-    Debug("Command succeeded for topic ["+topicstr+"]");
+    Debug(String(F("Command succeeded for topic ["))+topicstr+F("]"));
   } else {
-    Debug("Command failed for topic ["+topicstr+"]");
+    Debug(String(F("Command failed for topic ["))+topicstr+F("]"));
   }
 }
 
@@ -2527,30 +2537,30 @@ void reconnect()
           SubScribeToDomoticz();
         }  
       } else {
-        Error("MQTT connection failed, rc=" + String(mqttConnectError()));
+        Error(String(F("MQTT connection failed, rc=")) + String(mqttConnectError()));
       }
     }
   }
 }
 
 void addDeviceToJson(JsonDocument *json) {
-  JsonObject dev = (*json)["dev"].to<JsonObject>();
+  JsonObject dev = (*json)[F("dev")].to<JsonObject>();
   String MAC = WiFi.macAddress();
   MAC.replace(":", "");
-  dev["ids"] = MAC;
-  dev["name"] = host;
-  dev["sw"] = String(host)+"_"+String(__DATE__)+"_"+String(__TIME__);
-  dev["mdl"] = "d1_mini";
-  dev["mf"] = "espressif";
-  dev["cu"] = "http://"+WiFi.localIP().toString()+"/";  
+  dev[F("ids")] = MAC;
+  dev[F("name")] = host;
+  dev[F("sw")] = String(host)+F("_")+F(__DATE__)+F("_")+F(__TIME__);
+  dev[F("mdl")] = F("d1_mini");
+  dev[F("mf")] = F("espressif");
+  dev[F("cu")] = String(F("http://"))+WiFi.localIP().toString()+F("/");  
 }
 
 // Generic helper to publish MQTT discovery config messages
 void publishMQTTDiscoveryConfig(const char* component_type, const char* uniquename, JsonDocument& json) {
-  String discoveryTopic = String(mqttautodiscoverytopic) + "/" + String(component_type) + "/" + host + "/" + String(uniquename) + "/config";
-  json["name"] = uniquename;
-  json["unique_id"] = host + "_" + String(uniquename);
-  json["availability_topic"] = mqttWillTopic();
+  String discoveryTopic = String(mqttautodiscoverytopic) + "/" + String(component_type) + "/" + host + "/" + String(uniquename) + F("/config");
+  json[F("name")] = uniquename;
+  json[F("unique_id")] = host + "_" + String(uniquename);
+  json[F("availability_topic")] = mqttWillTopic();
   addDeviceToJson(&json);
   if (!mqttPublishJson(discoveryTopic, json, mqttpersistence)) {
     Error(String(F("Failed to publish MQTT discovery: ")) + discoveryTopic);
@@ -2559,10 +2569,10 @@ void publishMQTTDiscoveryConfig(const char* component_type, const char* uniquena
 
 void PublishMQTTSwitch(const char* uniquename)
 {
-  Debug("Publishing switch: " + String(uniquename));
+  Debug(String(F("Publishing switch: ")) + uniquename);
   JsonDocument json;
-  json["cmd_t"] = CommandTopic(uniquename);
-  json["stat_t"] = LightStateTopic(uniquename);
+  json[F("cmd_t")] = CommandTopic(uniquename);
+  json[F("stat_t")] = LightStateTopic(uniquename);
   publishMQTTDiscoveryConfig("light", uniquename, json);
   mqttSubscribe(CommandTopic(uniquename).c_str());
 }
@@ -2582,12 +2592,12 @@ bool UpdateMQTTSwitch(const char* uniquename, bool& currentValue, bool newValue,
 
 void PublishMQTTButton(const char* uniquename)
 {
-  Debug("Publishing button: " + String(uniquename));
+  Debug(String(F("Publishing button: ")) + uniquename);
   JsonDocument json;
-  json["cmd_t"] = host+"/button/"+String(uniquename)+"/set";
-  json["payload_press"] = "PRESS";
+  json[F("cmd_t")] = host+F("/button/")+String(uniquename)+F("/set");
+  json[F("payload_press")] = F("PRESS");
   publishMQTTDiscoveryConfig("button", uniquename, json);
-  mqttSubscribe((host+"/button/"+String(uniquename)+"/set").c_str());
+  mqttSubscribe((host+F("/button/")+String(uniquename)+F("/set")).c_str());
   if (String(uniquename).equals(String(Reset_Device_Name))) {
     resetButtonSubscribeTime = millis();
   }
@@ -2595,14 +2605,14 @@ void PublishMQTTButton(const char* uniquename)
 
 void PublishMQTTBinarySensor(const char* uniquename, const char* deviceclass)
 {
-  Debug("Publishing binary sensor: " + String(uniquename));
+  Debug(String(F("Publishing binary sensor: ")) + uniquename);
   JsonDocument json;
-  json["stat_t"] = BinarySensorStateTopic(uniquename);
-  json["payload_on"] = true;
-  json["payload_off"] = false;
-  json["val_tpl"] = "{{ value_json.value }}";
+  json[F("stat_t")] = BinarySensorStateTopic(uniquename);
+  json[F("payload_on")] = true;
+  json[F("payload_off")] = false;
+  json[F("val_tpl")] = F("{{ value_json.value }}");
   if (!String(deviceclass).equals("None")) {
-    json["device_class"] = deviceclass;
+    json[F("device_class")] = deviceclass;
   }
   publishMQTTDiscoveryConfig("binary_sensor", uniquename, json);
 }
@@ -2613,7 +2623,7 @@ void UpdateMQTTBinarySensor(const char* uniquename, bool& currentValue, bool new
   if (force || currentValue != newValue) {
     if (networkReady()) {
       JsonDocument json;
-      json["value"] = newValue;
+      json[F("value")] = newValue;
       mqttPublishJson(BinarySensorStateTopic(uniquename), json, mqttpersistence);
     }
     currentValue = newValue;
@@ -2622,16 +2632,16 @@ void UpdateMQTTBinarySensor(const char* uniquename, bool& currentValue, bool new
 
 void PublishMQTTNumberSensor(const char* uniquename, const char* unit = "", const char* device_class = "")
 {
-  Debug("Publishing number sensor: " + String(uniquename));
+  Debug(String(F("Publishing number sensor: ")) + uniquename);
   JsonDocument json;
-  json["state_topic"] = SensorStateTopic(uniquename);
-  json["json_attributes_topic"] = SensorStateTopic(uniquename);
-  json["value_template"] =  "{{ value_json.value }}";
+  json[F("state_topic")] = SensorStateTopic(uniquename);
+  json[F("json_attributes_topic")] = SensorStateTopic(uniquename);
+  json[F("value_template")] =  F("{{ value_json.value }}");
   if (strlen(unit) > 0) {
-    json["unit_of_measurement"] = unit;
+    json[F("unit_of_measurement")] = unit;
   }
   if (strlen(device_class) > 0) {
-    json["device_class"] = device_class;
+    json[F("device_class")] = device_class;
   }
   publishMQTTDiscoveryConfig("sensor", uniquename, json);
 }
@@ -2645,7 +2655,7 @@ bool UpdateMQTTNumberSensor(const char* uniquename, float& currentValue, float n
   if (force || fabs(currentValue - newValue) > tolerance) {
     if (networkReady()) {
       JsonDocument json;
-      json["value"] =  float(int(newValue*100))/100;
+      json[F("value")] =  float(int(newValue*100))/100;
       mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence);
     }
     currentValue = newValue;
@@ -2656,13 +2666,13 @@ bool UpdateMQTTNumberSensor(const char* uniquename, float& currentValue, float n
 
 void PublishMQTTPercentageSensor(const char* uniquename)
 {
-  Debug("Publishing percentage sensor: " + String(uniquename));
+  Debug(String(F("Publishing percentage sensor: ")) + uniquename);
   JsonDocument json;
-  json["value_template"] =  "{{ value_json.value }}";
-  json["device_class"] = "power_factor";
-  json["unit_of_measurement"] = "%";
-  json["state_topic"] = SensorStateTopic(uniquename);
-  json["json_attributes_topic"] = SensorStateTopic(uniquename);
+  json[F("value_template")] =  F("{{ value_json.value }}");
+  json[F("device_class")] = F("power_factor");
+  json[F("unit_of_measurement")] = F("%");
+  json[F("state_topic")] = SensorStateTopic(uniquename);
+  json[F("json_attributes_topic")] = SensorStateTopic(uniquename);
   publishMQTTDiscoveryConfig("sensor", uniquename, json);
 }
 
@@ -2672,7 +2682,7 @@ void UpdateMQTTPercentageSensor(const char* uniquename, float& currentValue, flo
   if (force || fabs(currentValue - newValue) > 0.01) {
     if (networkReady()) {
       JsonDocument json;
-      json["value"] = newValue;
+      json[F("value")] = newValue;
       mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence);
     }
     currentValue = newValue;
@@ -2681,12 +2691,12 @@ void UpdateMQTTPercentageSensor(const char* uniquename, float& currentValue, flo
 
 void PublishMQTTFaultCodeSensor(const char* uniquename)
 {
-  Debug("Publishing fault code sensor: " + String(uniquename));
+  Debug(String(F("Publishing fault code sensor: ")) + uniquename);
   JsonDocument json;
-  json["value_template"] =  "{{ value_json.value }}";
-  json["unit_of_measurement"] = "";
-  json["state_topic"] = SensorStateTopic(uniquename);
-  json["json_attributes_topic"] = SensorStateTopic(uniquename);
+  json[F("value_template")] =  F("{{ value_json.value }}");
+  json[F("unit_of_measurement")] = F("");
+  json[F("state_topic")] = SensorStateTopic(uniquename);
+  json[F("json_attributes_topic")] = SensorStateTopic(uniquename);
   publishMQTTDiscoveryConfig("sensor", uniquename, json);
 }
 
@@ -2696,7 +2706,7 @@ void UpdateMQTTFaultCodeSensor(const char* uniquename, unsigned char& currentVal
   if (force || currentValue != newValue) {
     if (networkReady()) {
       JsonDocument json;
-      json["value"] = newValue;
+      json[F("value")] = newValue;
       mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence);
     }
     currentValue = newValue;
@@ -2705,31 +2715,31 @@ void UpdateMQTTFaultCodeSensor(const char* uniquename, unsigned char& currentVal
 
 void PublishMQTTSetpoint(const char* uniquename, int mintemp, int maxtemp, bool includeCooling)
 {
-  Debug("Publishing setpoint: " + String(uniquename));
+  Debug(String(F("Publishing setpoint: ")) + uniquename);
   JsonDocument json;
-  json["min_temp"] = mintemp;
-  json["max_temp"] = maxtemp;
-  json["temp_cmd_t"] = ClimateStateTopic(uniquename) + "/cmd_temp";
-  json["temp_stat_t"] = ClimateStateTopic(uniquename) + "/state";
-  json["temp_stat_tpl"] = "{{value_json.seltemp}}";
-  json["temp_step"] = 0.5;
-  json["temp_unit"] = "C";
-  json["precision"] = 0.1;
-  json["curr_temp_t"] = ClimateStateTopic(uniquename) + "/Air_temperature";
-  json["curr_temp_tpl"] = "{{ value_json.value }}";
-  JsonArray modes = json["modes"].to<JsonArray>();
+  json[F("min_temp")] = mintemp;
+  json[F("max_temp")] = maxtemp;
+  json[F("temp_cmd_t")] = ClimateStateTopic(uniquename) + F("/cmd_temp");
+  json[F("temp_stat_t")] = ClimateStateTopic(uniquename) + F("/state");
+  json[F("temp_stat_tpl")] = F("{{value_json.seltemp}}");
+  json[F("temp_step")] = 0.5;
+  json[F("temp_unit")] = F("C");
+  json[F("precision")] = 0.1;
+  json[F("curr_temp_t")] = ClimateStateTopic(uniquename) + F("/Air_temperature");
+  json[F("curr_temp_tpl")] = F("{{ value_json.value }}");
+  JsonArray modes = json[F("modes")].to<JsonArray>();
   modes.add("off");
   modes.add("heat");
   if (includeCooling) {
     modes.add("cool");
     modes.add("auto");
   }
-  json["mode_stat_t"] = ClimateStateTopic(uniquename) + "/mode";
-  json["mode_cmd_t"] = ClimateStateTopic(uniquename) + "/mode/set";
-  json["mode_stat_tpl"] =  "{{ {"+String(OFF)+": \"off\", "+String(HEAT)+": \"heat\", "+String(COOL)+": \"cool\", "+String(AUTO)+": \"auto\"}[value_json.value] | default('off') }}";
+  json[F("mode_stat_t")] = ClimateStateTopic(uniquename) + F("/mode");
+  json[F("mode_cmd_t")] = ClimateStateTopic(uniquename) + F("/mode/set");
+  json[F("mode_stat_tpl")] =  String(F("{{ {"))+String(OFF)+F(": \"off\", ")+String(HEAT)+F(": \"heat\", ")+String(COOL)+F(": \"cool\", ")+String(AUTO)+F(": \"auto\"}[value_json.value] | default('off') }}");
   publishMQTTDiscoveryConfig("climate", uniquename, json);
-  mqttSubscribe((ClimateStateTopic(uniquename) + "/mode/set").c_str());
-  mqttSubscribe((ClimateStateTopic(uniquename) + "/cmd_temp").c_str());
+  mqttSubscribe((ClimateStateTopic(uniquename) + F("/mode/set")).c_str());
+  mqttSubscribe((ClimateStateTopic(uniquename) + F("/cmd_temp")).c_str());
 }
 
 void UpdateMQTTSetpointTemperature(const char* uniquename, float value, bool force)
@@ -2737,22 +2747,22 @@ void UpdateMQTTSetpointTemperature(const char* uniquename, float value, bool for
   if (skipUpdate(force)) return;
   if (networkReady()) {
     JsonDocument json;
-    json["value"] = value;
-    mqttPublishJson(ClimateStateTopic(uniquename) + "/Air_temperature", json, mqttpersistence);
+    json[F("value")] = value;
+    mqttPublishJson(ClimateStateTopic(uniquename) + F("/Air_temperature"), json, mqttpersistence);
   }
 }
 
 void PublishMQTTNumber(const char* uniquename, int min, int max, float step, bool isSlider)
 {
-  Debug("Publishing number: " + String(uniquename));
+  Debug(String(F("Publishing number: ")) + uniquename);
   JsonDocument json;
-  json["stat_t"] = host+"/number/"+String(uniquename)+"/state";
-  json["cmd_t"] = NumberCommandTopic(uniquename);
-  json["min"] = min;
-  json["max"] = max;
-  json["step"] = step;
-  json["unit_of_measurement"] = "°C";
-  json["mode"] = isSlider ? "slider" : "box";
+  json[F("stat_t")] = host+F("/number/")+String(uniquename)+F("/state");
+  json[F("cmd_t")] = NumberCommandTopic(uniquename);
+  json[F("min")] = min;
+  json[F("max")] = max;
+  json[F("step")] = step;
+  json[F("unit_of_measurement")] = F("°C");
+  json[F("mode")] = isSlider ? F("slider") : F("box");
   publishMQTTDiscoveryConfig("number", uniquename, json);
   mqttSubscribe(NumberCommandTopic(uniquename).c_str());
 }
@@ -2762,7 +2772,7 @@ bool UpdateMQTTNumber(const char* uniquename, float& currentValue, float newValu
   if (skipUpdate(force)) return false;
   if (force || fabs(currentValue - newValue) > tolerance) {
     if (networkReady()) {
-      mqttPublish((host+"/number/"+String(uniquename)+"/state").c_str(), String(newValue).c_str(), mqttpersistence);
+      mqttPublish((host+F("/number/")+String(uniquename)+F("/state")).c_str(), String(newValue).c_str(), mqttpersistence);
     }
     currentValue = newValue;
     return true;
@@ -2772,12 +2782,12 @@ bool UpdateMQTTNumber(const char* uniquename, float& currentValue, float newValu
 
 void PublishMQTTText(const char* uniquename)
 {
-  Debug("Publishing text: " + String(uniquename));
+  Debug(String(F("Publishing text: ")) + uniquename);
   JsonDocument json;
-  json["stat_t"] = TextStateTopic(uniquename);
-  json["cmd_t"] = host+"/text/"+String(uniquename)+"/set";
+  json[F("stat_t")] = TextStateTopic(uniquename);
+  json[F("cmd_t")] = host+F("/text/")+String(uniquename)+F("/set");
   publishMQTTDiscoveryConfig("text", uniquename, json);
-  mqttSubscribe((host+"/text/"+String(uniquename)+"/set").c_str());
+  mqttSubscribe((host+F("/text/")+String(uniquename)+F("/set")).c_str());
 }
 
 void UpdateMQTTText(const char* uniquename, String& currentValue, String newValue, bool force)
@@ -2793,10 +2803,10 @@ void UpdateMQTTText(const char* uniquename, String& currentValue, String newValu
 
 void PublishMQTTTextSensor(const char* uniquename)
 {
-  Debug("Publishing text sensor: " + String(uniquename));
+  Debug(String(F("Publishing text sensor: ")) + uniquename);
   JsonDocument json;
-  json["stat_t"] = SensorStateTopic(uniquename);
-  json["value_template"] = "{{ value_json.value }}";
+  json[F("stat_t")] = SensorStateTopic(uniquename);
+  json[F("value_template")] = F("{{ value_json.value }}");
   publishMQTTDiscoveryConfig("sensor", uniquename, json);
 }
 
@@ -2805,7 +2815,7 @@ bool UpdateMQTTTextSensor(const char* uniquename, const char* value, bool force)
   if (skipUpdate(force)) return false;
   if (networkReady()) {
     JsonDocument json;
-    json["value"] = value;
+    json[F("value")] = value;
     return mqttPublishJson(SensorStateTopic(uniquename), json, mqttpersistence);
   }
   return false;
@@ -2814,19 +2824,19 @@ bool UpdateMQTTTextSensor(const char* uniquename, const char* value, bool force)
 
 void PublishMQTTCurvatureSelect(const char* uniquename)
 {
-  Debug("Publishing curvature select: " + String(uniquename));
+  Debug(String(F("Publishing curvature select: ")) + uniquename);
   JsonDocument json;
-  json["stat_t"] = SelectStateTopic(uniquename);
-  json["cmd_t"] = host+"/select/"+String(uniquename)+"/set";
-  json["val_tpl"] = "{{ value_json.curvature }}";
-  JsonArray options = json["options"].to<JsonArray>();
+  json[F("stat_t")] = SelectStateTopic(uniquename);
+  json[F("cmd_t")] = host+F("/select/")+String(uniquename)+F("/set");
+  json[F("val_tpl")] = F("{{ value_json.curvature }}");
+  JsonArray options = json[F("options")].to<JsonArray>();
   options.add("none");
   options.add("small");
   options.add("medium");
   options.add("large");
   options.add("extralarge");
   publishMQTTDiscoveryConfig("select", uniquename, json);
-  mqttSubscribe((host+"/select/"+String(uniquename)+"/set").c_str());
+  mqttSubscribe((host+F("/select/")+String(uniquename)+F("/set")).c_str());
 }
 
 void UpdateMQTTCurvatureSelect(const char* uniquename, int value, bool force)
@@ -2834,7 +2844,7 @@ void UpdateMQTTCurvatureSelect(const char* uniquename, int value, bool force)
   if (skipUpdate(force)) return;
   if (networkReady()) {
     JsonDocument json;
-    json["curvature"] = getCurvatureStringFromInt(value);
+    json[F("curvature")] = getCurvatureStringFromInt(value);
     mqttPublishJson(SelectStateTopic(uniquename), json, mqttpersistence);
   }
 }
@@ -2861,8 +2871,8 @@ void UpdateMQTTSetpointMode(const char* uniquename, int value, bool force)
   if (skipUpdate(force)) return;
   if (networkReady()) {
     JsonDocument json;
-    json["value"] = value;
-    mqttPublishJson(ClimateStateTopic(uniquename) + "/mode", json, mqttpersistence);
+    json[F("value")] = value;
+    mqttPublishJson(ClimateStateTopic(uniquename) + F("/mode"), json, mqttpersistence);
   }
 }
 
@@ -2873,8 +2883,8 @@ bool UpdateMQTTSetpoint(const char* uniquename, float& currentValue, float newVa
   if (force || fabs(currentValue - newValue) > 0.01) {
     if (networkReady()) {
       JsonDocument json;
-      json["seltemp"] = newValue;
-      mqttPublishJson(ClimateStateTopic(uniquename) + "/state", json, mqttpersistence);
+      json[F("seltemp")] = newValue;
+      mqttPublishJson(ClimateStateTopic(uniquename) + F("/state"), json, mqttpersistence);
     }
     currentValue = newValue;
     return true;
@@ -2930,16 +2940,17 @@ String getUptimeString() {
   if (seconds < 10) timeStr += "0";
   timeStr += String(seconds);
 
-  return days > 0 ? String(days) + " days, " + timeStr : timeStr;
+  if (days == 0) return timeStr;
+  return String(days) + F(" days, ") + timeStr;
 }
 
 void SubscribeToTempTopics() {
   if (mqtttemptopic.length()>0 && mqtttemptopic.toInt()==0) {
-    Debug("Subscribing to temperature topic: " + mqtttemptopic);
+    Debug(String(F("Subscribing to temperature topic: ")) + mqtttemptopic);
     mqttSubscribe(mqtttemptopic.c_str());
   }
   if (mqttoutsidetemptopic.length()>0 && mqttoutsidetemptopic.toInt()==0) {
-    Debug("Subscribing to outside temperature topic: " + mqttoutsidetemptopic);
+    Debug(String(F("Subscribing to outside temperature topic: ")) + mqttoutsidetemptopic);
     mqttSubscribe(mqttoutsidetemptopic.c_str());
   }
 }
@@ -3169,31 +3180,31 @@ bool PublishAllMQTTSensors()
 void connectWifiOrStartAP()
 {
   wifiModeHandler = WiFi.onWiFiModeChange([](const WiFiEventModeChange& event) {
-    Debug("WiFi mode changed: " + String((int)event.oldMode) + " -> " +
-          String((int)event.newMode) + " (0=off, 1=station, 2=AP, 3=both)");
+    Debug(String(F("WiFi mode changed: ")) + String((int)event.oldMode) + F(" -> ") +
+          String((int)event.newMode) + F(" (0=off, 1=station, 2=AP, 3=both)"));
   });
   wifiConnectedHandler = WiFi.onStationModeConnected([](const WiFiEventStationModeConnected& event) {
-    Info("WiFi station connected on channel " + String((unsigned int)event.channel) +
-         "; waiting for IP");
+    Info(String(F("WiFi station connected on channel ")) + String((unsigned int)event.channel) +
+         F("; waiting for IP"));
   });
   wifiDisconnectedHandler = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected& event) {
-    Error("WiFi station disconnected, reason code " + String((int)event.reason));
+    Error(String(F("WiFi station disconnected, reason code ")) + String((int)event.reason));
   });
   wifiGotIPHandler = WiFi.onStationModeGotIP([](const WiFiEventStationModeGotIP& event) {
-    Info("WiFi station obtained IP: " + event.ip.toString());
+    Info(String(F("WiFi station obtained IP: ")) + event.ip.toString());
   });
   hotspotClientConnectedHandler = WiFi.onSoftAPModeStationConnected([](const WiFiEventSoftAPModeStationConnected&) {
-    Debug("Hotspot client connected, channel " + String(WiFi.channel()));
+    Debug(String(F("Hotspot client connected, channel ")) + String(WiFi.channel()));
   });
   hotspotClientDisconnectedHandler = WiFi.onSoftAPModeStationDisconnected([](const WiFiEventSoftAPModeStationDisconnected&) {
-    Debug("Hotspot client disconnected, channel " + String(WiFi.channel()));
+    Debug(String(F("Hotspot client disconnected, channel ")) + String(WiFi.channel()));
   });
 
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.hostname(host.c_str());
-  Info("Starting WiFi connection using " +
-       String(wifissid.length() > 0 ? "configured" : "previously stored") + " credentials");
+  Info(String(F("Starting WiFi connection using ")) +
+       (wifissid.length() > 0 ? F("configured") : F("previously stored")) + F(" credentials"));
   if (wifissid.length() > 0) {
     WiFi.begin(wifissid.c_str(), wifipass.c_str());
   } else {
@@ -3208,9 +3219,9 @@ void connectWifiOrStartAP()
     return;
   }
 
-  Error("WiFi connection timed out (status " + String((int)WiFi.status()) +
-        "), starting open hotspot");
-  if (!WiFi.mode(WIFI_AP_STA) || !WiFi.softAP("domesphelper")) {
+  Error(String(F("WiFi connection timed out (status ")) + String((int)WiFi.status()) +
+        F("), starting open hotspot"));
+  if (!WiFi.mode(WIFI_AP_STA) || !WiFi.softAP(F("domesphelper"))) {
     Error(F("Failed to start WiFi hotspot"));
     return;
   }
@@ -3228,8 +3239,8 @@ void connectWifiOrStartAP()
   }
   apMode = true;
   lastWifiRetryMillis = millis();
-  Info("Hotspot started, IP " + WiFi.softAPIP().toString() +
-       ", channel " + String(WiFi.channel()));
+  Info(String(F("Hotspot started, IP ")) + WiFi.softAPIP().toString() +
+       F(", channel ") + String(WiFi.channel()));
 }
 
 // The setup code
@@ -3242,12 +3253,15 @@ void setup()
   if (LittleFS.begin()) {
     Debug(F("mounted file system"));
     readConfig();
+    if (!recentLogs.resize(logBufferKB * 1024 / LOG_ENTRY_SIZE)) {
+      Error(F("Not enough memory for the configured log buffer"));
+    }
   } else {
     Error(F("failed to mount FS"));
   }
   //end read
-  Info("\nDomEspHelper, compile date " + String(compile_date));
-  Info("Reset reason: " + ESP.getResetReason());
+  Info(String(F("\nDomEspHelper, compile date ")) + compile_date);
+  Info(String(F("Reset reason: ")) + ESP.getResetReason());
   
   // Connect to wifi, or start the open hotspot with captive portal
   connectWifiOrStartAP();
@@ -3259,32 +3273,32 @@ void setup()
     Info(F("MDNS responder started"));
   }
   // Log IP adress
-  Info("IP address: " + WiFi.localIP().toString());
+  Info(String(F("IP address: ")) + WiFi.localIP().toString());
 
   // Register commands on webserver
-  server.on("/generate_204", handleNotFound);
-  server.on("/hotspot-detect.html", handleNotFound);
-  server.on("/ResetWifiCredentials", handleResetWifiCredentials);
-  server.on("/GetSensors",handleGetSensors);
-  server.on("/info", handleGetInfo);
-  server.on("/logs", HTTP_GET, handleLogs);
-  server.on("/loglevel", HTTP_POST, handleSetLogLevel);
-  server.on("/getconfig", handleGetConfig);
-  server.on("/wifiscan", HTTP_POST, handleStartWifiScan);
-  server.on("/wifiscan", HTTP_GET, handleWifiScanResults);
-  server.on("/saveconfig", handleSaveConfig);
-  server.on("/removeconfig", handleRemoveConfig);
-  server.on("/reset", handleReset);
-  server.on("/command", handleCommand); 
-  server.on("/upload", HTTP_GET, sendUploadForm);  
-  server.on("/upload", HTTP_POST, [](){ server.send(200); }, handleFileUpload);
-  server.on("/config.json", handleConfigJsonFile); // serve config.json from file, masking password
-  server.on("/dir", HTTP_GET, []() {
-    if (!serveFile("/directory.html")) sendUploadPage("Directory page not found. Upload the missing file.");
+  server.on(F("/generate_204"), handleNotFound);
+  server.on(F("/hotspot-detect.html"), handleNotFound);
+  server.on(F("/ResetWifiCredentials"), handleResetWifiCredentials);
+  server.on(F("/GetSensors"),handleGetSensors);
+  server.on(F("/info"), handleGetInfo);
+  server.on(F("/logs"), HTTP_GET, handleLogs);
+  server.on(F("/loglevel"), HTTP_POST, handleSetLogLevel);
+  server.on(F("/getconfig"), handleGetConfig);
+  server.on(F("/wifiscan"), HTTP_POST, handleStartWifiScan);
+  server.on(F("/wifiscan"), HTTP_GET, handleWifiScanResults);
+  server.on(F("/saveconfig"), handleSaveConfig);
+  server.on(F("/removeconfig"), handleRemoveConfig);
+  server.on(F("/reset"), handleReset);
+  server.on(F("/command"), handleCommand); 
+  server.on(F("/upload"), HTTP_GET, sendUploadForm);  
+  server.on(F("/upload"), HTTP_POST, [](){ server.send(200); }, handleFileUpload);
+  server.on(F("/config.json"), handleConfigJsonFile); // serve config.json from file, masking password
+  server.on(F("/dir"), HTTP_GET, []() {
+    if (!serveFile("/directory.html")) sendUploadPage(F("Directory page not found. Upload the missing file."));
   });
-  server.on("/api/files", HTTP_GET, handleFiles);
-  server.on("/api/rename", HTTP_POST, handleRenameFile);
-  server.on("/api/delete", HTTP_POST, handleDeleteFile);
+  server.on(F("/api/files"), HTTP_GET, handleFiles);
+  server.on(F("/api/rename"), HTTP_POST, handleRenameFile);
+  server.on(F("/api/delete"), HTTP_POST, handleDeleteFile);
   server.on("/delete", handleDelete);
   server.onNotFound(handleNotFound);
 
@@ -3312,7 +3326,7 @@ void setup()
 
   ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
     unsigned int percent = total > 0 ? (unsigned int)((uint64_t)progress * 100 / total) : 0;
-    Debug("OTA Progress: " + String(percent) + "%");
+    Debug(String(F("OTA Progress: ")) + String(percent) + F("%"));
 
     // Info line with progress bar at every 2%
     static unsigned int lastLoggedStep = 101;
@@ -3322,12 +3336,12 @@ void setup()
       char bar[51];
       for (unsigned int i = 0; i < 50; i++) bar[i] = i < step ? '#' : '-';
       bar[50] = '\0';
-      Info("OTA progress: [" + String(bar) + "] " + String(percent) + "%");
+      Info(String(F("OTA progress: [")) + bar + F("] ") + String(percent) + F("%"));
     }
   });
   
   ArduinoOTA.onError([](ota_error_t error) {
-    Error("OTA: Error["+String(error)+"]:");
+    Error(String(F("OTA: Error["))+String(error)+F("]:"));
     if (error == OTA_AUTH_ERROR) {
       Error(F("OTA: Auth Failed"));
     } else if (error == OTA_BEGIN_ERROR) {
@@ -3378,11 +3392,11 @@ void loop()
   } else {
     if (wifiConnectionLostLogged) {
       wifiConnectionLostLogged = false;
-      Info("WiFi connection restored, RSSI: " + String(WiFi.RSSI()) + " dBm");
+      Info(String(F("WiFi connection restored, RSSI: ")) + String(WiFi.RSSI()) + F(" dBm"));
     }
   }
 
-  Debug("WiFi status: " + String(WiFi.status() == WL_CONNECTED ? "connected" : "not connected") + ", RSSI: " + String(WiFi.RSSI()) + " dBm");
+  Debug(String(F("WiFi status: ")) + (WiFi.status() == WL_CONNECTED ? F("connected") : F("not connected")) + F(", RSSI: ") + String(WiFi.RSSI()) + F(" dBm"));
 
 #if ENABLE_WIFI_RSSI_RECONNECT
   handleWiFiRSSIReconnect();
@@ -3393,7 +3407,7 @@ void loop()
     unsigned long startTime = millis();
     timeClient.update();
     unsigned long updateDuration = millis() - startTime;
-    Debug("timeClient.update() took " + String(updateDuration) + " milliseconds");
+    Debug(String(F("timeClient.update() took ")) + String(updateDuration) + F(" milliseconds"));
   } else {
     Debug(F("WiFi not connected, skipping timeClient.update()"));
   }
@@ -3403,7 +3417,7 @@ void loop()
     unsigned long startTime = millis();
     ArduinoOTA.handle();
     unsigned long handleDuration = millis() - startTime;
-    Debug("ArduinoOTA.handle() took " + String(handleDuration) + " milliseconds");
+    Debug(String(F("ArduinoOTA.handle() took ")) + String(handleDuration) + F(" milliseconds"));
   } else {
     Debug(F("WiFi not connected, skipping ArduinoOTA.handle()"));
   }
@@ -3450,7 +3464,7 @@ void loop()
           if (!currentIP.equals(newIP)) {
             currentIP=newIP;
             UpdateMQTTTextSensor(IP_Address_Name,currentIP.c_str());
-            Info("IP address changed to "+currentIP);
+            Info(String(F("IP address changed to "))+currentIP);
           }
         }
         
@@ -3460,7 +3474,7 @@ void loop()
         unsigned long startTime = millis();
         MDNS.update();
         unsigned long mdnsDuration = millis() - startTime;
-        Debug("MDNS.update() took " + String(mdnsDuration) + " milliseconds");
+        Debug(String(F("MDNS.update() took ")) + String(mdnsDuration) + F(" milliseconds"));
       } else {
         // WiFi niet verbonden, sla netwerkacties over
         Debug(F("WiFi not connected, skipping heartbeat network operations"));
@@ -3506,22 +3520,22 @@ void loop()
       float roomTemperature = mqtttemptopic.length() == 0 ? currentTemperature : mqttTemperature;
       bool outsideValid = selectOutsideTemperature();
       char outsideTemperature[8];
-      snprintf(outsideTemperature, sizeof(outsideTemperature),
-               outsideValid ? "%.1f" : "n/a",
+      snprintf_P(outsideTemperature, sizeof(outsideTemperature),
+               outsideValid ? PSTR("%.1f") : PSTR("n/a"),
                outsideValid ? outside_Temperature : 0.0f);
 
       // Frost protection and faults are only shown while active
       char alerts[24] = "";
-      if (FrostProtectionActive) strcat(alerts, " | FROST");
-      if (Fault) strcat(alerts, " | FAULT");
+      if (FrostProtectionActive) strcat_P(alerts, PSTR(" | FROST"));
+      if (Fault) strcat_P(alerts, PSTR(" | FAULT"));
 
       // e.g. "STATE heat | CH=on CL=off HW=off flame=on | room 19.8>20.0 out 3.8 | ..."
       char state[192];
-      snprintf(state, sizeof(state),
-               "STATE %s | CH=%s CL=%s HW=%s flame=%s"
+      snprintf_P(state, sizeof(state),
+               PSTR("STATE %s | CH=%s CL=%s HW=%s flame=%s"
                " | room %.1f>%.1f out %s"
                " | boiler %.1f>%.1f dhw %.1f>%.1f ret %.1f"
-               " | mod %.0f%% %.2fbar%s",
+               " | mod %.0f%% %.2fbar%s"),
                mode,
                CentralHeating ? "on" : (enableCentralHeating ? "req" : "off"),
                Cooling ? "on" : (enableCooling ? "req" : "off"),
@@ -3535,9 +3549,9 @@ void loop()
                modulation, pressure,
                alerts);
       Info(state);
-      Debug("Heap: free=" + String(ESP.getFreeHeap()) +
-            " max block=" + String(ESP.getMaxFreeBlockSize()) +
-            " frag=" + String(ESP.getHeapFragmentation()) + "%");
+      Debug(String(F("Heap: free=")) + String(ESP.getFreeHeap()) +
+            F(" max block=") + String(ESP.getMaxFreeBlockSize()) +
+            F(" frag=") + String(ESP.getHeapFragmentation()) + F("%"));
       t_last_state_summary = millis();
     }
 
@@ -3546,15 +3560,15 @@ void loop()
       static int lastWifiStatus = -1;
       int wifiStatus = static_cast<int>(WiFi.status());
       if (wifiStatus != lastWifiStatus) {
-        Debug("WiFi status while hotspot active: " + String(wifiStatus) +
-              "; mode " + String((int)WiFi.getMode()) +
-              ", channel " + String(WiFi.channel()) +
-              ", clients " + String((unsigned int)WiFi.softAPgetStationNum()));
+        Debug(String(F("WiFi status while hotspot active: ")) + String(wifiStatus) +
+              F("; mode ") + String((int)WiFi.getMode()) +
+              F(", channel ") + String(WiFi.channel()) +
+              F(", clients ") + String((unsigned int)WiFi.softAPgetStationNum()));
         lastWifiStatus = wifiStatus;
       }
       if (wifiStatus == WL_CONNECTED) {
-        Info("Stopping hotspot because WiFi connected; station IP " +
-             WiFi.localIP().toString() + ", clients " +
+        Info(String(F("Stopping hotspot because WiFi connected; station IP ")) +
+             WiFi.localIP().toString() + F(", clients ") +
              String((unsigned int)WiFi.softAPgetStationNum()));
         if (WiFi.softAPdisconnect(true)) {
           dnsServer.stop();
@@ -3589,15 +3603,15 @@ void loop()
         } else if (!apWifiRetryInProgress && millis() - lastWifiRetryMillis >= WIFI_RETRY_INTERVAL_MS) {
           lastWifiRetryMillis = millis();
           if (wifissid.length() > 0) {
-            Debug("Retrying configured WiFi; status " + String(wifiStatus) +
-                  ", hotspot channel " + String(WiFi.channel()) +
-                  ", clients " + String(hotspotClients));
+            Debug(String(F("Retrying configured WiFi; status ")) + String(wifiStatus) +
+                  F(", hotspot channel ") + String(WiFi.channel()) +
+                  F(", clients ") + String(hotspotClients));
             apWifiRetryInProgress = true;
             WiFi.begin(wifissid.c_str(), wifipass.c_str());
           } else if (WiFi.SSID().length() > 0) {
-            Debug("Retrying stored WiFi; status " + String(wifiStatus) +
-                  ", hotspot channel " + String(WiFi.channel()) +
-                  ", clients " + String(hotspotClients));
+            Debug(String(F("Retrying stored WiFi; status ")) + String(wifiStatus) +
+                  F(", hotspot channel ") + String(WiFi.channel()) +
+                  F(", clients ") + String(hotspotClients));
             apWifiRetryInProgress = true;
             WiFi.begin();
           } else {
@@ -3618,7 +3632,7 @@ void loop()
       unsigned long startTime = millis();
       mqttPoll();
       unsigned long pollDuration = millis() - startTime;
-      Debug("client.poll() took " + String(pollDuration) + " milliseconds");
+      Debug(String(F("client.poll() took ")) + String(pollDuration) + F(" milliseconds"));
     } else {
       Debug(F("WiFi not connected, skipping client.poll()"));
     }

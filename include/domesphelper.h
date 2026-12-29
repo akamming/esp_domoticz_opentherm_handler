@@ -156,7 +156,7 @@ void handleGetConfig();
 void handleSaveConfig();
 void handleRemoveConfig();
 void handleReset();
-bool endsWith(const char* what, const char* withwhat);
+bool endsWith(const char* what, PGM_P withwhat);
 bool serveFile(const char url[]);
 void handleNotFound();
 String getCurvatureStringFromInt(int i);

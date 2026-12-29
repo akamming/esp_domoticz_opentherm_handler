@@ -5,13 +5,35 @@
 #include <string.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <memory>
+#include <new>
 
-template <size_t Capacity, size_t EntrySize>
+template <size_t EntrySize>
 class LogBuffer {
-  static_assert(Capacity > 0 && EntrySize >= 4, "Invalid log buffer size");
+  static_assert(EntrySize >= 4, "Invalid log buffer size");
 
  public:
+  explicit LogBuffer(size_t initialCapacity) { resize(initialCapacity); }
+
+  // Keeps the newest entries; the old buffer stays in use if allocation fails.
+  bool resize(size_t newCapacity) {
+    if (newCapacity == 0) return false;
+    if (newCapacity == capacity) return true;
+    std::unique_ptr<Entry[]> fresh(new (std::nothrow) Entry[newCapacity]);
+    if (!fresh) return false;
+    size_t keep = used < newCapacity ? used : newCapacity;
+    for (size_t i = 0; i < keep; ++i) {
+      memcpy(fresh[i], get(sequence - keep + 1 + i), EntrySize);
+    }
+    entries = std::move(fresh);
+    capacity = newCapacity;
+    used = keep;
+    next = keep % newCapacity;
+    return true;
+  }
+
   void append(const char* message) {
+    if (capacity == 0) return;
     size_t length = strlen(message);
     if (length >= EntrySize) {
       size_t prefixLength = EntrySize - 4;
@@ -24,8 +46,8 @@ class LogBuffer {
     } else {
       memcpy(entries[next], message, length + 1);
     }
-    next = (next + 1) % Capacity;
-    if (used < Capacity) ++used;
+    next = (next + 1) % capacity;
+    if (used < capacity) ++used;
     ++sequence;
   }
 
@@ -35,11 +57,13 @@ class LogBuffer {
 
   const char* get(uint64_t id) const {
     if (id == 0 || id > sequence || sequence - id >= used) return nullptr;
-    return entries[(next + Capacity - 1 - (sequence - id)) % Capacity];
+    return entries[(next + capacity - 1 - (sequence - id)) % capacity];
   }
 
  private:
-  char entries[Capacity][EntrySize] = {};
+  using Entry = char[EntrySize];
+  std::unique_ptr<Entry[]> entries;
+  size_t capacity = 0;
   size_t next = 0;
   size_t used = 0;
   uint64_t sequence = 0;

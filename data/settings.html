@@ -153,6 +153,18 @@
             <label class="check-row" data-tip="Log important events"><input type="checkbox" name="infotomqtt" id="infotomqtt">Info logging</label>
             <label class="check-row" data-tip="Log detailed messages; this can make the device unstable"><input type="checkbox" name="debugtomqtt" id="debugtomqtt">Debug logging</label>
         </div>
+        <div class="field-grid">
+            <label class="field field-wide" data-tip="Memory reserved for the log on the Debug page; a larger buffer keeps more lines but leaves less free memory"><span>Log buffer size</span>
+                <select id="logBufferKB">
+                    <option value="2">2 KB</option>
+                    <option value="4">4 KB</option>
+                    <option value="6" selected>6 KB (default)</option>
+                    <option value="8">8 KB</option>
+                    <option value="10">10 KB</option>
+                    <option value="12">12 KB</option>
+                </select>
+            </label>
+        </div>
         <div class="card-actions"><button class="settings-button settings-button-primary" onclick="saveSettings()" data-tip="Save all settings and restart the device">Save and Restart</button></div>
     </section>
     <section class="settings-card boiler-card">
@@ -519,6 +531,7 @@
                     document.getElementById('SwitchHeatingOffAt').value = +json.SwitchHeatingOffAt;
                     document.getElementById('ReferenceRoomCompensation').value = +json.ReferenceRoomCompensation;
                     document.getElementById('BidirectionalReferenceRoomCompensation').checked = json.BidirectionalReferenceRoomCompensation;
+                    document.getElementById('logBufferKB').value = json.logBufferKB || 6;
                     onmqttenabledchanged();
                     configReady = true;
                 } else if (xhttp.readyState == 4) {
@@ -636,6 +649,7 @@
             obj.usemqttauthentication = document.getElementById('usemqttauthentication').checked;
             obj.infotomqtt = document.getElementById('infotomqtt').checked;
             obj.debugtomqtt = document.getElementById('debugtomqtt').checked;
+            obj.logBufferKB = +document.getElementById('logBufferKB').value;
             obj.KP = +document.getElementById('KP').value;
             obj.KI = +document.getElementById('KI').value;
             obj.KD = +document.getElementById('KD').value;
