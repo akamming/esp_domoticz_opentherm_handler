@@ -258,7 +258,7 @@ const int LOG_BUFFER_MIN_KB = 2;
 const int LOG_BUFFER_MAX_KB = 12;
 const int LOG_BUFFER_DEFAULT_KB = 6;
 int logBufferKB = LOG_BUFFER_DEFAULT_KB;
-LogBuffer<LOG_ENTRY_SIZE> recentLogs(LOG_BUFFER_DEFAULT_KB * 1024 / LOG_ENTRY_SIZE);
+LogBuffer<LOG_ENTRY_SIZE> recentLogs(LOG_BUFFER_DEFAULT_KB * 1024);
 
 bool& logLevelEnabled(LogLevel level) {
   return level == LogLevel::Info ? infotomqtt : debug;
@@ -3253,7 +3253,7 @@ void setup()
   if (LittleFS.begin()) {
     Debug(F("mounted file system"));
     readConfig();
-    if (!recentLogs.resize(logBufferKB * 1024 / LOG_ENTRY_SIZE)) {
+    if (!recentLogs.resize(logBufferKB * 1024)) {
       Error(F("Not enough memory for the configured log buffer"));
     }
   } else {

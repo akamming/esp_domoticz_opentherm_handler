@@ -33,7 +33,7 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - NTP updates are performed only when WiFi is connected to avoid blocking.
 
 ### Debug logging
-- The debug page fetches new log messages every second and appends them until the page is cleared or closed. The pause/play button stops and resumes fetching logs. The device retains up to 32 messages in memory; the page reports messages missed when that buffer overflows and marks device restarts. Long messages are truncated identically for all outputs.
+- The debug page fetches new log messages every second and appends them until the page is cleared or closed. The pause/play button stops and resumes fetching logs. The device retains recent messages in a memory buffer (2–12 KB, default 6 KB, configurable on the settings page; roughly 20 messages per KB for typical lines); the page reports messages missed when that buffer overflows and marks device restarts. Long messages are truncated identically for all outputs.
 - Click the log or an Info, Sensors or Config JSON panel, or its copy button, to copy its contents to the clipboard. The page reports whether copying succeeded.
 - The Info and Debug switches on the settings page, debug page and MQTT (`InfoToMQTT` and `DebugToMQTT`) control the same independent log levels globally, including serial and MQTT output. Errors are always logged. With both switches off, only errors are logged.
 - Changes from the debug page or MQTT are saved after a short delay and persist across restarts. The debug page reports save errors; saving is retried automatically.

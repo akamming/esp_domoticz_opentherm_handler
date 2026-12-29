@@ -4,7 +4,7 @@
 #include <string>
 
 int main() {
-  LogBuffer<12> logs(4);
+  LogBuffer<12> logs(64);
 
   logs.append("short");
   assert(std::string(logs.get(1)) == "short");
@@ -24,19 +24,22 @@ int main() {
   });
   assert(encoded == "[3,\"1234567...\"]\n");
 
-  // Wrap around, then grow and shrink while keeping the newest entries.
-  logs.append("five");
-  assert(logs.resize(6));
-  assert(logs.size() == 4 && logs.get(1) == nullptr);
-  assert(std::string(logs.get(2)) == "12345678...");
-  logs.append("six");
-  logs.append("seven");
-  logs.append("eight");
-  assert(logs.size() == 6 && std::string(logs.get(8)) == "eight");
+  // Short messages only take their own length, so many more fit.
+  LogBuffer<12> small(16);
+  for (int i = 0; i < 8; ++i) small.append("a");
+  assert(small.size() == 8 && std::string(small.get(1)) == "a");
 
-  assert(logs.resize(2));
-  assert(logs.size() == 2 && logs.get(6) == nullptr);
-  assert(std::string(logs.get(7)) == "seven");
-  logs.append("nine");
-  assert(std::string(logs.get(8)) == "eight" && std::string(logs.get(9)) == "nine");
+  // A longer message evicts as many old entries as it needs.
+  small.append("bcde");
+  assert(small.size() == 6 && small.get(3) == nullptr);
+  assert(std::string(small.get(4)) == "a" && std::string(small.get(9)) == "bcde");
+
+  // Grow and shrink while keeping the newest entries.
+  assert(small.resize(32));
+  assert(small.size() == 6 && std::string(small.get(9)) == "bcde");
+  small.append("fg");
+  assert(small.resize(12));
+  assert(small.size() == 4 && small.get(6) == nullptr);
+  assert(std::string(small.get(7)) == "a" && std::string(small.get(10)) == "fg");
+  assert(!small.resize(11));
 }

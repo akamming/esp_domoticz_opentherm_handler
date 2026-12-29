@@ -8,64 +8,79 @@
 #include <memory>
 #include <new>
 
+// Messages are packed back to back (oldest first), so each only occupies its own length.
 template <size_t EntrySize>
 class LogBuffer {
   static_assert(EntrySize >= 4, "Invalid log buffer size");
 
  public:
-  explicit LogBuffer(size_t initialCapacity) { resize(initialCapacity); }
+  explicit LogBuffer(size_t initialBytes) { resize(initialBytes); }
 
   // Keeps the newest entries; the old buffer stays in use if allocation fails.
   bool resize(size_t newCapacity) {
-    if (newCapacity == 0) return false;
+    if (newCapacity < EntrySize) return false;
     if (newCapacity == capacity) return true;
-    std::unique_ptr<Entry[]> fresh(new (std::nothrow) Entry[newCapacity]);
+    std::unique_ptr<char[]> fresh(new (std::nothrow) char[newCapacity]);
     if (!fresh) return false;
-    size_t keep = used < newCapacity ? used : newCapacity;
-    for (size_t i = 0; i < keep; ++i) {
-      memcpy(fresh[i], get(sequence - keep + 1 + i), EntrySize);
-    }
-    entries = std::move(fresh);
+    dropOldestUntil(newCapacity);
+    if (used) memcpy(fresh.get(), data.get(), used);
+    data = std::move(fresh);
     capacity = newCapacity;
-    used = keep;
-    next = keep % newCapacity;
     return true;
   }
 
   void append(const char* message) {
     if (capacity == 0) return;
     size_t length = strlen(message);
+    const char* suffix = "";
     if (length >= EntrySize) {
-      size_t prefixLength = EntrySize - 4;
-      while (prefixLength > 0 &&
-             (static_cast<unsigned char>(message[prefixLength]) & 0xc0) == 0x80) {
-        --prefixLength;
+      length = EntrySize - 4;
+      while (length > 0 &&
+             (static_cast<unsigned char>(message[length]) & 0xc0) == 0x80) {
+        --length;
       }
-      memcpy(entries[next], message, prefixLength);
-      memcpy(entries[next] + prefixLength, "...", 4);
-    } else {
-      memcpy(entries[next], message, length + 1);
+      suffix = "...";
     }
-    next = (next + 1) % capacity;
-    if (used < capacity) ++used;
+    size_t suffixSize = strlen(suffix) + 1;
+    dropOldestUntil(capacity - length - suffixSize);
+    memcpy(data.get() + used, message, length);
+    memcpy(data.get() + used + length, suffix, suffixSize);
+    used += length + suffixSize;
+    ++count;
     ++sequence;
   }
 
-  size_t size() const { return used; }
+  size_t size() const { return count; }
 
   uint64_t latestSequence() const { return sequence; }
 
+  // The returned pointer is only valid until the next append or resize.
   const char* get(uint64_t id) const {
-    if (id == 0 || id > sequence || sequence - id >= used) return nullptr;
-    return entries[(next + capacity - 1 - (sequence - id)) % capacity];
+    if (id == 0 || id > sequence || sequence - id >= count) return nullptr;
+    const char* entry = data.get();
+    for (size_t skip = count - 1 - static_cast<size_t>(sequence - id); skip; --skip) {
+      entry += strlen(entry) + 1;
+    }
+    return entry;
   }
 
  private:
-  using Entry = char[EntrySize];
-  std::unique_ptr<Entry[]> entries;
+  void dropOldestUntil(size_t limit) {
+    size_t drop = 0;
+    while (used - drop > limit) {
+      drop += strlen(data.get() + drop) + 1;
+      --count;
+    }
+    if (drop) {
+      used -= drop;
+      memmove(data.get(), data.get() + drop, used);
+    }
+  }
+
+  std::unique_ptr<char[]> data;
   size_t capacity = 0;
-  size_t next = 0;
   size_t used = 0;
+  size_t count = 0;
   uint64_t sequence = 0;
 };
 
