@@ -1,4 +1,6 @@
 {
+  "Connection to the device lost": "Connection to the device lost",
+  "Displayed information may be outdated. Reconnecting automatically.": "Displayed information may be outdated. Reconnecting automatically.",
   "Actual temperature": "Actual temperature",
   "Actual temperature (°C)": "Actual temperature (°C)",
   "Auto": "Auto",

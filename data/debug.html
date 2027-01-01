@@ -326,12 +326,22 @@
         function loadSensors() {
             var xhttp = new XMLHttpRequest();
             xhttp.onreadystatechange = function () {
-                if (xhttp.readyState == 4 && xhttp.status == 200) {
-                    const json = JSON.parse(xhttp.responseText);
-                    setJsonData('sensorsDisplay', json);
+                if (xhttp.readyState !== 4) return;
+                if (xhttp.status === 200) {
+                    try {
+                        const json = JSON.parse(xhttp.responseText);
+                        if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('Invalid sensor data');
+                        setJsonData('sensorsDisplay', json);
+                        setBackendConnected(true);
+                        return;
+                    } catch (error) {
+                        console.error('Invalid sensor response:', error);
+                    }
                 }
+                setBackendConnected(false);
             };
-            xhttp.open("GET", "http://" + location.hostname + "/GetSensors", true);
+            xhttp.open("GET", "/GetSensors", true);
+            xhttp.timeout = 4000;
             xhttp.send();
         }
 

@@ -1,4 +1,6 @@
 {
+  "Connection to the device lost": "Verbinding met het apparaat verloren",
+  "Displayed information may be outdated. Reconnecting automatically.": "De weergegeven informatie kan verouderd zijn. De verbinding wordt automatisch hersteld.",
   "Actual temperature": "Huidige temperatuur",
   "Actual temperature (°C)": "Huidige temperatuur (°C)",
   "Auto": "Automatisch",

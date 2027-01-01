@@ -90,3 +90,22 @@ function deleteFile(path) {
 
 document.addEventListener('languagechange', renderFiles);
 loadFiles();
+
+async function checkBackendConnection() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+        const response = await fetch('/info', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const info = await response.json();
+        if (!info || typeof info !== 'object' || Array.isArray(info)) throw new Error('Invalid device info');
+        setBackendConnected(true);
+    } catch (error) {
+        console.error('Could not check device connection:', error);
+        setBackendConnected(false);
+    } finally {
+        clearTimeout(timeout);
+        schedulePoll(checkBackendConnection, 5000);
+    }
+}
+checkBackendConnection();

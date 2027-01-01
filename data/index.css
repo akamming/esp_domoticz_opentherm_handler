@@ -746,6 +746,26 @@ input:checked + .slider:before {
 .fault-banner[hidden] {
     display: none;
 }
+.connection-banner {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: min(480px, calc(100% - 32px));
+    padding: 14px 18px;
+    border: 1px solid #e8b7b1;
+    border-radius: 10px;
+    background: #fff3f1;
+    color: #842d25;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, .18);
+}
+.connection-banner[hidden] {
+    display: none;
+}
 .boiler-indicator,
 .modulation-gauge {
     display: flex;

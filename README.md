@@ -27,6 +27,8 @@ Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm
 - RSSI is logged every loop iteration and updated periodically via MQTT with dBm unit.
 - Helps in diagnosing WiFi connectivity issues.
 
+The thermostat, settings, debug and directory pages show a warning if they cannot reach the device. It disappears when communication resumes; displayed values can be outdated while disconnected. Periodic checks pause when the page is hidden or its window has no focus and resume when it becomes active again.
+
 ### NTP Time Synchronization
 - The device synchronizes time using NTP (Network Time Protocol) for accurate logging and scheduling.
 - Time is updated periodically and used for timestamped debug/info messages.

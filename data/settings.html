@@ -456,11 +456,14 @@
                     let json;
                     try {
                         json = JSON.parse(xhttp.responseText);
+                        if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('Invalid sensor data');
                     } catch (error) {
+                        setBackendConnected(false);
                         updateWifiStatus(null);
                         console.error('Invalid sensor response:', error);
                         return;
                     }
+                    setBackendConnected(true);
                     updateWifiStatus(json);
                     lastSettingsSensors = json;
                     updateConnectionLabels(json);
@@ -492,10 +495,11 @@
                     document.getElementById('HolidayMode').checked = json.HolidayMode;
                     document.getElementById('FrostProtectionActive').checked = json.FrostProtectionActive;
                 } else if (xhttp.readyState == 4) {
+                    setBackendConnected(false);
                     updateWifiStatus(null);
                 }
             };
-            xhttp.open("GET", "http://" + location.hostname + "/GetSensors", true);
+            xhttp.open("GET", "/GetSensors", true);
             xhttp.timeout = 4000;
             xhttp.send();
             schedulePoll(loadSensors, 5000);
