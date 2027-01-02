@@ -95,6 +95,7 @@ The thermostat, settings, debug and directory pages show a warning if they canno
 - Supports uploading custom HTML/CSS/JS files to LittleFS filesystem.
 - Provides real-time status and control of the boiler/thermostat.
 - On the settings page, tap a numeric setting to open a dialog with minus and plus buttons. Temperatures, reference room compensation, KP and KD change by 0.5; KI changes by 0.001 below 0.01 and by 0.01 above it, without an upper button limit. More precise or out-of-range values can also be typed. Apply confirms the value; Cancel leaves it unchanged.
+- Thermostat and hot-water controls take effect immediately. Either settings save button saves all configuration changes and restarts the device. MQTT details are initially collapsed when MQTT is disabled.
 - The thermostat shows burner, central heating and hot-water activity, burner modulation, the heating-water setpoint and measured boiler temperature. Unavailable boiler readings are shown as `--`.
 - The thermostat and settings headers show the device's WiFi signal strength, updated with the sensor status. The indicator uses the same signal thresholds and colors as the WiFi network selection dialog; in hotspot mode or when status is unavailable, no signal strength is shown.
 - On iPhone, add the thermostat page to the Home Screen to use it as a standalone web app. Internal navigation stays in the app; upload the current HTML files and `navigation.js` to enable this.
@@ -331,8 +332,8 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
 - `wifissid` (string): WiFi network name
 - `wifipass` (string): WiFi password (masked as `*****` when shown)
 - `mqttretained` (boolean): Enable/disable retained MQTT messages
-- `mqtttemptopic` (string): MQTT topic for room temperature sensor (leave empty to use internal DS18B20)
-- `mqttoutsidetemptopic` (string): MQTT topic for outside temperature sensor (leave empty to use boiler-reported temperature)
+- `mqtttemptopic` (string): MQTT topic for room temperature sensor (leave empty to use the local DS18B20, if available)
+- `mqttoutsidetemptopic` (string): MQTT topic for outside temperature sensor (leave empty to use the boiler-reported temperature, if available)
 - `debugtomqtt` (boolean): Enable debug messages for all outputs (warning: can cause instability)
 - `infotomqtt` (boolean): Enable info messages for all outputs
 - `inpin` (integer): OpenTherm input pin (default: 4, not configurable in current firmware)

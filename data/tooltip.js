@@ -20,7 +20,7 @@
         'color:#526bc5;font:400 16px/1 system-ui,sans-serif;cursor:pointer}' +
         '.tip-info::before{content:"\\24D8"}' +
         '.field>.tip-info{top:-3px;right:0}' +
-        '.check-row>.tip-info{position:static;flex:0 0 auto}' +
+        '.check-row>.tip-info,.read-only-status>.tip-info{position:static;flex:0 0 auto}' +
         '}';
     document.head.appendChild(style);
 
@@ -60,7 +60,7 @@
         shown = element;
         tooltip.textContent = translate(element.dataset.tip);
         tooltip.hidden = false;
-        const described = element.querySelector('input, select') || element;
+        const described = element.querySelector('input, select, output, .status-value') || element;
         described.setAttribute('aria-describedby', 'tooltip');
         position();
     }
@@ -92,11 +92,11 @@
             wrap.className = 'tip-wrap';
             element.before(wrap);
             wrap.append(element, infoButton(element));
-        } else if (element.querySelector(CONTROLS)) {
+        } else if (element.querySelector(CONTROLS + ', output, .status-value')) {
             element.classList.add('tip-anchor');
             // Appended last so that a <label> keeps referring to its own control
             element.appendChild(infoButton(element));
-            if (element.querySelector('input:disabled')) element.tabIndex = 0;
+            if (element.querySelector('input:disabled, output, .status-value')) element.tabIndex = 0;
         } else {
             element.tabIndex = 0;
         }

@@ -39,6 +39,7 @@
         <nav class="page-nav" aria-label="Navigate"></nav>
     </header>
     <div class="settings-grid">
+    <div class="settings-column">
     <section class="settings-card">
         <div class="card-eyebrow">Overview</div>
         <h2>General status &amp; thermostat</h2>
@@ -49,6 +50,7 @@
             <label class="field field-wide" data-tip="Time since the device last started"><span>Uptime</span><input type="text" id="uptime" size="10" disabled></label>
         </div>
         <h3>Thermostat</h3>
+        <p class="card-description">Thermostat controls take effect immediately.</p>
         <div class="field-grid">
             <label class="field" data-tip="Desired room temperature"><span>Setpoint (°C)</span><input type="number" id="climateSetpoint" size="10" step="0.5"></label>
             <label class="field" data-tip="Measured indoor temperature"><span>Actual temperature (°C)</span><input type="number" id="mqtttemperature" size="10" disabled></label>
@@ -63,7 +65,7 @@
         <div class="check-list">
             <label class="check-row" data-tip="Base the boiler temperature on the outside temperature"><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">Weather dependent mode</label>
             <label class="check-row" data-tip="Turns climate control off while you are away; frost protection stays active"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
-            <label class="check-row" data-tip="Checked while the system heats to protect against freezing"><input type="checkbox" name="FrostProtectionActive" id="FrostProtectionActive" disabled>Frost protection active</label>
+            <div class="read-only-status" data-tip="Active while heating to protect against freezing"><span>Frost protection</span><strong class="status-value" id="FrostProtectionActive">Unavailable</strong></div>
         </div>
     </section>
     <section class="settings-card">
@@ -73,19 +75,20 @@
         <div class="field-grid">
             <label class="field" data-tip="Fault flags reported by the boiler; 0 means no fault"><span>Fault code</span><input type="number" id="statuscode" size="10" disabled></label>
             <p class="fault-info field-wide" id="faultInfo" role="status">Fault code not available</p>
-            <label class="field field-wide" data-tip="Current burner power as a percentage of its modulation range"><span>Modulation</span><input type="range" id="modulation" min="0" max="100" size="10" disabled></label>
+            <div class="field field-wide" data-tip="Current burner power as a percentage of its modulation range"><span id="modulationLabel">Modulation</span><output id="modulation" class="read-only-value" aria-labelledby="modulationLabel">--</output></div>
         </div>
         <div class="check-list">
             <label class="check-row" data-tip="Allow the boiler to heat tap water"><input type="checkbox" name="enablehotwater" id="enablehotwater" onchange="onHotWaterChanged()">Enable hot water</label>
         </div>
+        <p class="card-description">Hot water controls take effect immediately.</p>
         <h3>Currently active</h3>
-        <div class="check-list check-list-columns">
-            <label class="check-row" data-tip="Lit while the burner flame is burning"><input type="checkbox" name="flame" id="flame" disabled>Flame</label>
-            <label class="check-row" data-tip="Lit while central heating is active"><input type="checkbox" name="heating" id="heating" disabled>Heating</label>
-            <label class="check-row" data-tip="Checked when the boiler reports a fault"><input type="checkbox" name="fault" id="fault" disabled>Fault</label>
-            <label class="check-row" data-tip="Checked while cooling is active"><input type="checkbox" name="cooling" id="cooling" disabled>Cooling</label>
-            <label class="check-row" data-tip="Lit when the boiler reports a diagnostic event"><input type="checkbox" name="diagnostic" id="diagnostic" disabled>Diagnostic</label>
-            <label class="check-row" data-tip="Lit while the boiler is heating tap water"><input type="checkbox" name="hotwater" id="hotwater" disabled>Hot water</label>
+        <div class="status-list">
+            <div class="read-only-status" data-tip="Active while the burner flame is burning"><span>Flame</span><strong class="status-value" id="flame">Unavailable</strong></div>
+            <div class="read-only-status" data-tip="Active while central heating is running"><span>Heating</span><strong class="status-value" id="heating">Unavailable</strong></div>
+            <div class="read-only-status" data-tip="Active when the boiler reports a fault"><span>Fault</span><strong class="status-value status-alert" id="fault">Unavailable</strong></div>
+            <div class="read-only-status" data-tip="Active while cooling is running"><span>Cooling</span><strong class="status-value" id="cooling">Unavailable</strong></div>
+            <div class="read-only-status" data-tip="Active when the boiler reports a diagnostic event"><span>Diagnostic</span><strong class="status-value status-alert" id="diagnostic">Unavailable</strong></div>
+            <div class="read-only-status" data-tip="Active while the boiler heats tap water"><span>Hot water</span><strong class="status-value" id="hotwater">Unavailable</strong></div>
         </div>
         <h3>Temperatures</h3>
         <div class="field-grid">
@@ -97,6 +100,8 @@
             <label class="field" data-tip="Current temperature of the boiler water"><span>Boiler actual (°C)</span><input type="number" id="boilertemperature" size="10" disabled></label>
         </div>
     </section>
+    </div>
+    <div class="settings-column">
     <section class="settings-card">
         <div class="card-eyebrow">Connectivity</div>
         <h2>Device configuration</h2>
@@ -130,6 +135,8 @@
         <div class="check-list">
             <label class="check-row" data-tip="Exchange data with your home automation system over MQTT"><input type="checkbox" name="mqttenabled" id="mqttenabled" onchange="onmqttenabledchanged()">Enabled</label>
         </div>
+        <details class="mqtt-details" id="mqttDetails">
+        <summary>MQTT settings</summary>
         <div class="field-grid">
             <label class="field" data-tip="IP address of the MQTT broker"><span>Server</span><input type="text" id="mqttserver" size="10" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
             <label class="field" data-tip="Port of the MQTT broker, usually 1883"><span>Port</span><input type="number" id="mqttport" size="10" disabled></label>
@@ -148,6 +155,7 @@
             <label class="field field-wide" data-tip="MQTT topic that provides the indoor temperature"><span>Inside temperature topic</span><input type="text" id="mqttinsidetemptopic" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
             <label class="field field-wide" data-tip="MQTT topic that provides the outside temperature"><span>Outside temperature topic</span><input type="text" id="mqttoutsidetemptopic" size="32" value="Loading..." onClick="this.setSelectionRange(0, this.value.length)" disabled></label>
         </div>
+        </details>
         <h3>Logging</h3>
         <p class="card-description">These levels apply to all outputs. Errors are always logged.</p>
         <div class="check-list">
@@ -166,7 +174,10 @@
                 </select>
             </label>
         </div>
-        <div class="card-actions"><button class="settings-button settings-button-primary" onclick="saveSettings()" data-tip="Save all settings and restart the device">Save and Restart</button></div>
+        <div class="card-actions">
+            <p class="card-description">This saves all settings and restarts the device.</p>
+            <button class="settings-button settings-button-primary" onclick="saveSettings()" data-tip="Save all settings and restart the device">Save and Restart</button>
+        </div>
     </section>
     <section class="settings-card boiler-card">
         <div class="card-eyebrow">Heating</div>
@@ -196,7 +207,10 @@
         <div class="check-list">
             <label class="check-row" data-tip="Also lower the boiler temperature when the room is warmer than the setpoint"><input type="checkbox" name="BidirectionalReferenceRoomCompensation" id="BidirectionalReferenceRoomCompensation">Bidirectional reference room compensation</label>
         </div>
-        <div class="card-actions"><button class="settings-button settings-button-primary" onclick="saveSettings()" data-tip="Save all settings and restart the device">Save and Restart</button></div>
+        <div class="card-actions">
+            <p class="card-description">This saves all settings and restarts the device.</p>
+            <button class="settings-button settings-button-primary" onclick="saveSettings()" data-tip="Save all settings and restart the device">Save and Restart</button>
+        </div>
     </section>
     <section class="settings-card">
         <div class="card-eyebrow">Device</div>
@@ -208,6 +222,7 @@
             <button class="settings-button settings-button-danger" onclick="factoryReset()" data-tip="Remove all settings and return to the defaults">Restore Default Settings</button>
         </div>
     </section>
+    </div>
     </div>
     </main>
     <div class="wifi-dialog" id="wifiDialog" hidden>
@@ -421,10 +436,36 @@
             if (info.textContent !== text) info.textContent = text;
             info.classList.toggle('is-fault', !!fault && fault.code !== 0);
         }
+        function updateReadOnlyStatuses(json) {
+            const connected = json.OpenThermStatus === 'OK';
+            [
+                ['flame', 'Flame', connected],
+                ['heating', 'CentralHeating', connected],
+                ['fault', 'Fault', connected],
+                ['cooling', 'Cooling', connected],
+                ['diagnostic', 'Diagnostic', connected],
+                ['hotwater', 'HotWater', connected],
+                ['FrostProtectionActive', 'FrostProtectionActive', true]
+            ].forEach(function ([id, key, available]) {
+                const indicator = document.getElementById(id);
+                const known = available && typeof json[key] === 'boolean';
+                const active = known && json[key];
+                const text = t(known ? (active ? 'Active' : 'Inactive') : 'Unavailable');
+                if (indicator.textContent !== text) indicator.textContent = text;
+                indicator.classList.toggle('is-active', active);
+            });
+            const modulation = connected && json.ModulationValid === true &&
+                typeof json.Modulation === 'number' && Number.isFinite(json.Modulation)
+                ? Math.max(0, Math.min(100, json.Modulation)) : null;
+            const modulationText = modulation === null ? '--' : Math.round(modulation) + '%';
+            const modulationOutput = document.getElementById('modulation');
+            if (modulationOutput.textContent !== modulationText) modulationOutput.textContent = modulationText;
+        }
         document.addEventListener('languagechange', function () {
             if (lastSettingsSensors) {
                 updateConnectionLabels(lastSettingsSensors);
                 updateFaultInfo(lastSettingsSensors);
+                updateReadOnlyStatuses(lastSettingsSensors);
             }
         });
 
@@ -563,6 +604,7 @@
         }
 
         function onmqttenabledchanged() {
+            document.getElementById('mqttDetails').open = document.getElementById('mqttenabled').checked;
             if (document.getElementById('mqttenabled').checked) {
                 document.getElementById("mqttserver").disabled = false;
                 document.getElementById("mqttport").disabled = false;
@@ -633,13 +675,8 @@
                     lastSettingsSensors = json;
                     updateConnectionLabels(json);
                     document.getElementById('otStatusDot').classList.toggle('is-connected', json.OpenThermStatus === 'OK');
-                    document.getElementById('flame').checked = json.Flame;
-                    document.getElementById('fault').checked = json.Fault;
-                    document.getElementById('diagnostic').checked = json.Diagnostic;
+                    updateReadOnlyStatuses(json);
                     document.getElementById('enablehotwater').checked = json.EnableHotWater;
-                    document.getElementById('heating').checked = json.CentralHeating;
-                    document.getElementById('cooling').checked = json.Cooling;
-                    document.getElementById('hotwater').checked = json.HotWater;
                     if (!numberPickerIsEditing('hotwatersetpoint')) {
                         setNumberPickerValue('hotwatersetpoint', json.DHWSetpoint);
                     }
@@ -650,7 +687,6 @@
                     document.getElementById('outsidetemperature').value = json.OutsideTemperature;
                     document.getElementById('otoutsidetemperature').value = json.OTOutsideTemperature;
                     document.getElementById('mqtttemperature').value = json.mqttTemperature;
-                    document.getElementById('modulation').value = json.Modulation;
                     updateFaultInfo(json);
                     const mqttConnected = json.MQTTconnected === 'true' || json.MQTTconnected === true;
                     document.getElementById('mqttconnected').checked = mqttConnected;
@@ -662,7 +698,6 @@
                     document.getElementById('climateMode').value = json.climateMode;
                     document.getElementById('weatherDependentMode').checked = json.weatherDependentMode;
                     document.getElementById('HolidayMode').checked = json.HolidayMode;
-                    document.getElementById('FrostProtectionActive').checked = json.FrostProtectionActive;
                 } else if (xhttp.readyState == 4) {
                     setBackendConnected(false);
                     updateWifiStatus(null);
@@ -810,7 +845,7 @@
                 showNotice(t('Settings not saved'), t("MQTT Server has Invalid IP Adres!"));
                 return;
             }
-            if (usemqtt && insideTempTopic === outsideTempTopic) {
+            if (usemqtt && insideTempTopic !== '' && insideTempTopic === outsideTempTopic) {
                 showNotice(t('Settings not saved'), t("Inside Temperature Topic and Outside Temperature Topic must not be the same. Please enter different topics for each."));
                 return;
             }
