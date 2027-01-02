@@ -1,37 +1,36 @@
-Home Assistant Example:
-![hadashboard](https://github.com/akamming/esp_domoticz_opentherm_handler/blob/master/ha%20dashboard%20example.png)
-(see sample YAML on the bottom of this document)
+# ESP OpenTherm Handler
 
-> **⚠️ WARNING: the WiFi mechanism has changed.**
-> WiFi (SSID and password) is now configured on the **settings page** of the device. Before updating the firmware, first upload the latest `settings.html` (see "Uploading GUI files to the device"); otherwise the old settings page does not contain the WiFi settings and you cannot configure WiFi afterwards.
-> After the update, check the WiFi settings on the settings page and enter them if needed (see "First Time setup").
->
-> **If you did not upload the new `settings.html` first and now cannot change the WiFi settings:** upload it afterwards using PlatformIO:
-> - In VS Code: open the project, select the right environment (`d1_mini_ota`, or `d1_mini_serial` if the device is connected via USB), then open the PlatformIO sidebar > *Project Tasks* > the environment > *Platform* > **Upload Filesystem Image** (or press `Ctrl+Shift+P` > *PlatformIO: Upload File System Image*).
-> - Or from a terminal:
->   - over the air: `pio run -e d1_mini_ota -t uploadfs`
->   - via USB: `pio run -e d1_mini_serial -t uploadfs`
->
-> Note: uploading a filesystem image replaces the LittleFS contents, including `config.json`; see "Uploading GUI files to the device" on how to preserve your configuration. If the device cannot connect to WiFi it starts the open "domesphelper" hotspot, which you can use to reach the device (http://192.168.4.1) during this process.
+ESP8266 firmware for monitoring and controlling an OpenTherm boiler. It includes a thermostat, a web interface and MQTT discovery for Home Assistant and Domoticz. It uses the [OpenTherm library](https://github.com/ihormelnyk/opentherm_library).
 
-## Functionality
-Basically a HTTP and MQTT wrapper around https://github.com/ihormelnyk/opentherm_library:
-- The firmware sets up a connection with the boiler
-- The boiler can be controlled using the builtin thermostat mode via HTTP, MQTT or the builtin UI (http://domesphelper or http://IP_adress_of_device)
-- Autodiscovery supported, so easy integration for Domoticz and/or Home Assistant
-- Made to work perfectly for domoticz weather dependent heating plugin (https://github.com/akamming/Domoticz_Thermostate_Plugin), 
-- The thermostat functionality is included in the firmware itself, See thermostat mode  
+- [Installation and first-time setup](#installation)
+- [Configuration and temperature sources](#configuration)
+- [HTTP commands](#http-commands) and [MQTT controls](#mqtt-controls)
+- [Troubleshooting](#troubleshooting) and [configuration backup](#backup-and-restore)
+- [Home Assistant examples](#home-assistant-configuration)
+
+> **Network safety:** The web interface and its control and maintenance endpoints do not require a login. Use the device only on a trusted network; do not expose it directly to the internet. The setup hotspot is open while it is active.
+
+## Features
+
+- Built-in thermostat with PID control, optional weather-dependent heating, holiday mode and frost protection.
+- Boiler status and control through the web interface, HTTP and MQTT.
+- MQTT discovery for Home Assistant and Domoticz.
+- An optional local DS18B20 room sensor or MQTT temperature sources.
+
+Home Assistant dashboard example:
+![Home Assistant dashboard example](https://github.com/akamming/esp_domoticz_opentherm_handler/blob/master/ha%20dashboard%20example.png)
+See the [example configuration](#home-assistant-configuration) below.
 
 ### WiFi RSSI Monitoring
 - The device monitors the WiFi signal strength (RSSI) and publishes it as a sensor to MQTT for Home Assistant/Domoticz integration.
-- RSSI is logged every loop iteration and updated periodically via MQTT with dBm unit.
+- RSSI is included in debug logs when debug logging is enabled and published to MQTT in dBm when it changes sufficiently.
 - Helps in diagnosing WiFi connectivity issues.
 
 The thermostat, settings, debug and directory pages show a warning if they cannot reach the device. It disappears when communication resumes; displayed values can be outdated while disconnected. Periodic checks pause when the page is hidden or its window has no focus and resume when it becomes active again.
 
 ### NTP Time Synchronization
-- The device synchronizes time using NTP (Network Time Protocol) for accurate logging and scheduling.
-- Time is updated periodically and used for timestamped debug/info messages.
+- The device synchronizes time using NTP for timestamped log messages.
+- The configured offset is UTC+1; daylight saving time is not adjusted automatically.
 - NTP updates are performed only when WiFi is connected to avoid blocking.
 
 ### Debug logging
@@ -43,7 +42,7 @@ The thermostat, settings, debug and directory pages show a warning if they canno
 
 ### OTA (Over-the-Air) Updates
 - Firmware can be updated wirelessly via OTA without needing physical USB connection.
-- Configure the device IP and OTA password in `platformio.ini`. The password must match `OTA_PASSWORD` in the firmware.
+- Select the device IP or hostname as the OTA upload port. The OTA password in `platformio.ini` must match `OTA_PASSWORD` in the firmware.
 - Firmware updates preserve the LittleFS filesystem; uploading a filesystem image replaces it.
 
 ### MQTT Reliability Improvements
@@ -55,17 +54,19 @@ The thermostat, settings, debug and directory pages show a warning if they canno
 - Subscriptions to temperature topics happen first during discovery.
 - The MQTT packet buffer is 1,024 bytes, including the topic and protocol overhead. PubSubClient discards larger incoming packets without reporting them; keep external temperature and command messages within this limit.
 - Oversized outgoing MQTT packets and failed discovery publishes are logged.
+- After a broker reconnect, non-Domoticz temperature and command subscriptions may not be restored until the next hourly discovery cycle. Restart the device to restore them sooner.
 
 ### Frost Protection
-- When thermostat mode is off or in holiday mode, heating activates if room temperature drops below the Frost Protection Setpoint.
-- Prevents pipes from freezing by maintaining minimum temperature.
+- When thermostat mode is off or in holiday mode, the controller can request heating below the frost-protection setpoint.
+- With a configured MQTT room sensor, frost protection can use the last received value even after it becomes stale; before the first reading it uses an initial value.
+- This depends on the available temperature readings, boiler and installation; it is not a substitute for independent frost protection.
 - Uses PID control for gradual heating.
 
 ### PID Controller
 - Implements a Proportional-Integral-Derivative (PID) controller for precise temperature regulation.
 - Parameters KP, KI, KD can be adjusted via MQTT or web interface.
 - PID is used in thermostat mode for maintaining setpoint temperature.
-- Includes safeguards to prevent overshooting min/max boiler temperatures.
+- The requested boiler-water setpoint is subject to configured minimum and maximum limits; actual boiler behavior depends on the boiler.
 
 ### Weather Dependent Mode
 - Adjusts boiler setpoint based on outside temperature for energy efficiency.
@@ -75,10 +76,10 @@ The thermostat, settings, debug and directory pages show a warning if they canno
 - Reference Room Compensation adjusts setpoint if room temperature deviates from climate setpoint. Can be configured to work in one direction (only increase when room temp < setpoint) or bidirectional (also decrease when room temp > setpoint).
 - The last MQTT outside temperature remains in use during WiFi or MQTT outages until it is one hour old. If it is unavailable or too old, a valid boiler outside-temperature reading is used. Weather control stops heating and cooling if neither source is available.
 - If the room temperature is unavailable or too old, heat and auto modes use the weather curve without room compensation and request heating only below SwitchHeatingOffAt. Cooling and frost protection are unavailable during this fallback.
-- Each successful OpenTherm status update logs the heating status, boiler setpoint and temperatures to the serial monitor.
+- OpenTherm activity and control details are available in the logs; debug logging can be verbose.
 
 ### Holiday Mode
-- Disables thermostat control while maintaining frost protection.
+- Disables normal thermostat control; frost protection remains subject to the limitations above.
 - Prevents unnecessary heating during absences.
 - Can be controlled via MQTT switch or web interface.
 
@@ -108,31 +109,33 @@ The thermostat, settings, debug and directory pages show a warning if they canno
 
 ### Configuration Management
 - Configuration stored in JSON format on LittleFS.
-- Can be backed up/downloaded via HTTP API.
+- A configuration copy can be downloaded via HTTP, but passwords are masked and must be supplied again when restoring it.
 - Settings include MQTT credentials, PID parameters, boiler limits, etc.
 - Firmware uploads preserve the filesystem; filesystem image uploads replace it, including the configuration.
 
-### Supported HTTP commands:
+### HTTP commands
+The examples use `domesphelper.local`; use the device's IP address if mDNS is unavailable. The UI uses GET for status and immediate commands and POST for saving configuration. Treat control and maintenance requests as state-changing operations.
+
 Controlling the thermostat and hot water:
-- http://domesphelper/GetSensors will return a JSON formatted status of all sensors
-- http://domesphelper/command allows you to control the thermostat and hot water (response also gives JSON formatted status of all sensors):
+- `GET /GetSensors` returns sensor and control status as JSON.
+- `GET /command` controls the thermostat and hot water and returns the status as JSON:
     - HotWater=<on|off> will enable or disable hot water production
     - DHWTemperature=<desired temperature> will set the setpoint for the hot water temperature
     - climateMode=<off|heat|cool|auto> will set the thermostat mode
     - climateSetpoint=<desired temperature> will set the target temperature for thermostat mode
     - weatherDependentMode=<on|off> will enable or disable weather dependent heating
     - holidayMode=<on|off> will enable or disable holiday mode (frost protection only)
-    - e.g. http://domesphelper/command?HotWater=on&DHWTemperature=60&climateMode=heat&climateSetpoint=20 will enable hot water at 60°C and set thermostat to heat mode with setpoint 20°C
+    - For example, `http://domesphelper.local/command?HotWater=on&DHWTemperature=60&climateMode=heat&climateSetpoint=20` enables hot water at 60 °C and sets the thermostat to heat at 20 °C.
 
-Managing the device (are used by the UI):
-- http://domesphelper/info gives a lot of technical info on the device
-- http://domesphelper/getconfig retrieves the configuration file (e.g. with MQTT settings)
-- http://domesphelper/saveconfig stores the configuration file (e.g. with MQTT settings) and reboot
-- http://domesphelper/removeconfig deletes the config
-- http://domesphelper/ResetWifiCredentials will clear wifi credentials and reboots the device, making the "domesphelper" hotspot appear so you can enter new WIFI connection settings
-- http://domesphelper/reset reboots the device
+Managing the device (also used by the UI):
+- `GET /info`: technical device and connection information.
+- `GET /getconfig`: configuration and runtime information; WiFi and MQTT passwords are masked.
+- `POST /saveconfig`: submit a JSON configuration, save it and restart. Use the settings page for normal configuration; it sends the complete settings.
+- `GET /removeconfig`: delete the configuration and restart if the file existed. Previously stored WiFi credentials may still be used.
+- `GET /ResetWifiCredentials`: clear the WiFi credentials and restart, causing the open setup hotspot to appear if no connection is available.
+- `GET /reset`: restart the device.
 
-## support MQTT commands
+## MQTT controls
 The following devices are created using MQTT autodiscovery in Domoticz and Home Assistant for thermostat and hot water control:
 - A Climate device: Controls the thermostat mode and setpoint
 - An EnableHotWater device: Set to ON if your heating system should produce warm water when needed
@@ -145,32 +148,16 @@ The following devices are created using MQTT autodiscovery in Domoticz and Home 
 - Log sensor: Receives debug and info messages from the device
 - IP Address sensor: Shows current device IP
 
-### Thermostat mode
-The device operates primarily in thermostat mode for controlling the boiler and hot water. Direct boiler commands have been removed to ensure safe and efficient operation through the thermostat logic.
-
-Additional devices:
-- A Climate setpoint Device (main control for thermostat mode)
-- An EnableHotWater device and HotWater Setpoint device for hot water control
-- A Holiday Mode switch: Prevents heating when in thermostat mode (only frost protection)
-- A Weather Dependent Mode switch: When in thermostat mode, decides whether to use the PID regulator or the Weather Dependent mode, where the boiler setpoint is derived from the outside temperature
-- A Reset Device button: Triggers a device reboot
-
-Thermostat mode includes:
-- PID-based temperature control for precise regulation
-- Frost protection when thermostat is off
-- Weather dependent heating based on outside temperature
-- Holiday mode for absence periods
-- Automatic switching between heating/cooling/auto modes
-- Hot water production control 
+The thermostat controls the boiler through its climate logic; available heating, cooling and hot-water functions also depend on boiler support.
 
 ## Installation
 
 ### Hardware
-- Connect your OpenTherm adapter to the Wemos D1 mini and the boiler, according to http://ihormelnyk.com/opentherm_adapter.
+- Disconnect power before wiring. Connect an OpenTherm adapter to the Wemos D1 mini and the boiler, following the adapter and boiler instructions: http://ihormelnyk.com/opentherm_adapter. Consult a qualified installer if unsure.
 - **Pin connections:**
-  - OpenTherm adapter: Connect to **pins 4 and 5** on the Wemos D1 mini
-  - Temperature sensor (DS18B20): Connect to **pin 14** on the Wemos D1 mini
-- **Note:** If you need to use different pins, you must modify the pin definitions in the code before uploading the sketch.
+  - OpenTherm adapter input: **GPIO 4 (D2)**; output: **GPIO 5 (D1)**.
+  - Optional DS18B20 temperature sensor data: **GPIO 14 (D5)**.
+- These are GPIO numbers, not D-pin numbers. To use different pins, modify the definitions in the firmware and rebuild; they cannot be changed through `config.json`.
 
 ### Firmware Upload (PlatformIO Recommended)
 
@@ -185,11 +172,16 @@ Thermostat mode includes:
       ```
       pio run -e d1_mini_serial -t upload
       ```
-- After the initial upload, the device will connect to WiFi (see "First Time setup" below).
+- On a new device, upload the web interface too, before configuring WiFi:
+  ```
+  pio run -e d1_mini_serial -t uploadfs
+  ```
+  This replaces the entire filesystem. For a device already in use, follow the backup instructions in [Uploading GUI files](#uploading-gui-files-to-the-device) first.
+- Continue with [First-time setup](#first-time-setup).
 - For **subsequent updates**, you can use OTA (Over-the-Air) updates:
     - Edit `platformio.ini` if needed:
         - Set the correct IP address for OTA updates (`upload_port = <your_device_ip>`)
-        - Set the OTA password if you use one (`upload_flags = --auth=<your_ota_password>`)
+        - Ensure `upload_flags = --auth=<your_ota_password>` matches the password compiled into the firmware.
     - Select the `d1_mini_ota` environment and click the "Upload" button in the PlatformIO toolbar, **or**
     - Run:
       ```
@@ -217,55 +209,44 @@ You can easily upload web interface files (HTML, CSS, JS, etc.) to your device u
 3. The image is uploaded via the selected environment: serial or OTA.
 
 **Important:** Uploading a filesystem image replaces the existing LittleFS contents, including `config.json`. A normal firmware upload does not upload the `data` directory or overwrite the filesystem.
-To preserve your configuration, download [http://domesphelper.local/config.json](http://domesphelper.local/config.json), save it in the project's `data` directory, and replace both the masked MQTT and WiFi passwords with their actual values before uploading the image. Keep the resulting file private and do not commit it.
+
+To preserve settings when replacing the filesystem, download [http://domesphelper.local/config.json](http://domesphelper.local/config.json) and save it as `data/config.json`. Both passwords in the download are masked: replace `*****` with the actual WiFi and MQTT passwords before uploading the image. Keep the file private and do not commit it. The saved heating curve has a [known restart limitation](#configuration-file-configjson); check it after restarting.
 
 Individual files can be uploaded via `/upload` and managed via `/dir` once `directory.html` and the other GUI files are installed. The upload page remains built into the firmware and is shown for missing pages, so it remains available before the GUI files are uploaded.
 
-### First Time setup
-For connecting to wifi:
-- if the device cannot connect to wifi it starts an open hotspot called "domesphelper"
-- the device retries WiFi while the hotspot is unused; retries pause while a client is connected so setup is not interrupted
-- after the last client disconnects, retries resume after 30 seconds; the hotspot stops when WiFi connects
-- on your laptop/PC: connect to that hotspot; the captive portal opens the settings page (or browse to http://192.168.4.1/settings.html)
-- if the settings page is missing, use the upload link shown by the captive portal to upload the GUI files
-- the hotspot has no internet access; if prompted, choose to stay connected
-- the serial monitor at 115200 baud reports WiFi retries, hotspot clients, the reason for stopping the hotspot, and file transfer sizes
-- enter the SSID and password of your WiFi network under "WiFi" and save; the device reboots and connects
-- use the WiFi icon next to SSID to scan for nearby 2.4 GHz networks and select an SSID; the list shows colored signal bars, signal strength in dBm, and security for the strongest access point per SSID. Hidden networks can still be entered manually.
-- scanning may briefly interrupt the hotspot connection; reconnect and scan again if necessary
-- After the ESP is connected, connect to your normal Wifi Access Point again 
-- Enter http://domesphelper.local, http://domesphelper or http://domesphelper.home  (whatever your local domain is in your network) in your browser to connect to the device. 
-- Optional (if you didn't use the OTA FS uploader): the built-in upload page appears when the GUI is missing. Upload the web interface files from `data`, including both language files, scripts, stylesheets and HTML pages.
+### First-time setup
+1. If the device cannot connect to WiFi, it starts an open hotspot named `domesphelper`. Connect your phone or computer to it. The hotspot has no internet access; if prompted, choose to stay connected.
+2. Open the captive portal or browse to http://192.168.4.1/settings.html. If the settings page is missing, use the built-in upload link to upload the web files from `data`, including HTML pages, stylesheets, scripts and both language files.
+3. Under **WiFi**, enter your network name and password. The WiFi icon next to the SSID scans nearby 2.4 GHz networks; hidden networks can be entered manually. Scanning may briefly interrupt the hotspot connection.
+4. Save the settings. The device restarts and attempts to connect.
+5. Reconnect your phone or computer to your normal network and open http://domesphelper.local or the device's IP address.
+
+While the hotspot is unused, the device retries WiFi; retries pause while a client is connected and resume 30 seconds after the last client disconnects. The hotspot stops when WiFi connects. The serial monitor uses 115200 baud; detailed retry, client and file-transfer messages require debug logging.
+
+**Updating from older firmware:** WiFi credentials are now configured on the settings page. Upload the current web interface before updating the firmware so the WiFi fields are available. If you have already updated, the built-in `/upload` page is also available on the setup hotspot; use it to upload the current web files without replacing the configuration. Uploading a filesystem image instead replaces all files, including `config.json`.
 
 ## Configuration
-(After you've complete the installation, see above): 
-- Enter http://domesphelper.local, http://domesphelper or http://domesphelper.home  (whatever your local domain is in your network) in your browser  
-- See below for an explanation of the settings (make sure you configure the MQTT settings and a MQTT temperature topic if you want to be able to control the thermostat from domoticz and/or home assistant)
-- you can also use this page to control the boiler or thermostat directly 
+After installation, open `http://domesphelper.local` or the device's IP address and select **Settings**. Configure the temperature sources and boiler settings for your installation. Enable MQTT if you want to use Home Assistant or Domoticz; MQTT is not required for local control.
   
-### MQTT settings 
-- MQTT should be switched on
-- MQTT temperature topics: should be either 
-  - the MQTT State topic of your temperature sensor 
-  - The IDX of your domoticz device (it will listen to domoticz/out. Note, this is not recommended, cause the device than has to check every domoticz device update on if it's the temperature sensor, which will make the device very slow if domoticz has many device updates!)
-  - leave empty (for reference room temp it will use the internal dallastemperature sensor connected to the device, so the DS18B20 pin should be configured correctly. This is also not recommended, cause the temperature of the ESP influences the temperature sensor. For outside temperature it will use the outside temperature as reported by the boiler (if a outside temp sensor is attached))
+### Temperature sources and MQTT
+- For each temperature, enter the sensor's MQTT state topic or a Domoticz device IDX. An IDX makes the firmware listen to `domoticz/out`, which can be busy on large installations.
+- Leave the room-temperature topic empty to use a connected DS18B20. Place it where heat from the ESP8266 will not distort the reading.
+- Leave the outside-temperature topic empty to use a valid temperature reported by the boiler, if available. A recent MQTT outside temperature takes precedence; when it is unavailable or over an hour old, the firmware falls back to the boiler reading.
+- Both topics may be empty; two non-empty topics must be different. A configured room MQTT topic does not automatically fall back to the local sensor.
 - Publish only valid numeric temperature values: invalid payloads such as `unavailable` can be interpreted as 0 °C.
+- A retained MQTT reading can be old: the firmware starts its freshness timer when it receives the message, not when the sensor originally measured it.
 - MQTT authentication: Enable if your broker requires username/password
 - MQTT persistence: Retain messages for HA/Domoticz
 - Debug logging: Enable debug logs for all outputs, including MQTT (off by default)
   - **Warning:** Enabling debug logging can make the application unstable due to the large number of log messages. It is only intended for debugging purposes and should not be used in normal operation.
 - Info to MQTT: Enable info logs for all outputs, including MQTT
 
-About the mqtt temperature topic: If you want to use a domoticz sensor to be used, there are several options available, but this is the best way to do it:
-- Install Mosquitto (or another MQTT broker) of you did not yet install a MQTT broker
-- Setup both the "MQTT Client gateway with LAN interface" and the "MQTT Auto Discovery Client Gateway" in domoticz (only if these aren't configured yet) and for bth: Set the Adress, port (and optionally username/password) to match your MQTT server settings.   
-- Set the Publish Topic setting for the MQTT Client Gateway  to "Index (with Retain)". 
-- In the settings of this ESP firmware: Set the MQTT switch to on, and the MQTT temperature Topics to "domoticz/out/idx_of_your_temp_sensor
+For a Domoticz sensor, one option is to configure the MQTT Client Gateway to publish **Index (with Retain)** and enter the resulting topic, for example `domoticz/out/123`, in the device settings. Configure the MQTT Auto Discovery Client Gateway as well for discovered controls, using the same broker settings. Replace `123` with your sensor's IDX.
 
 ### Boiler settings:
-- MinBoilerTemp & MaxBoilerTemp: The thermostat will limit the setpoint for the boiler between these 2 values
-- MiminumTemp difference: Heating will only be switched on if the boiler setpoint if this amount above the reference room temperature
-- Frostprotection setpoint: If thermostat switched off, heating will still be on if reference termperature below this point
+- MinBoilerTemp & MaxBoilerTemp: Limits for the requested boiler-water setpoint.
+- Minimum temp difference: Heating is requested when the calculated boiler setpoint exceeds the room temperature by more than this amount.
+- Frost protection setpoint: When the thermostat is off or in holiday mode, the controller can request heating below this room temperature. See [Frost Protection](#frost-protection) for limitations.
 - PID parameters: The defaults are 30 (KP), 0.01 (KI) and 2.5 (KD). Adjust them only if you know how to tune a [PID controller](https://en.wikipedia.org/wiki/Proportional%E2%80%93integral%E2%80%93derivative_controller).
 
 ### Weather dependent mode
@@ -282,7 +263,7 @@ About the mqtt temperature topic: If you want to use a domoticz sensor to be use
 - Holiday Mode: Enable/disable holiday mode (frost protection only)
 
 ### Configuration File (config.json)
-The device configuration is stored in a JSON file on the LittleFS filesystem. You can backup and restore this file via the web interface or HTTP API. Below is a sample configuration with all available options:
+The configuration is stored in LittleFS. Normally, use the settings page rather than editing the file. The following example shows the configuration fields as input; replace the placeholders before use and keep credentials private. `Curvature` has a known save/restart limitation described below. See [Backup and restore](#backup-and-restore) for the password-masking limitation.
 
 ```json
 {
@@ -299,10 +280,9 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
   "mqttoutsidetemptopic": "your_outside_temperature_topic",
   "debugtomqtt": false,
   "infotomqtt": true,
-  "inpin": 4,
-  "outpin": 5,
-  "temppin": 14,
-  "climateMode": "heat",
+  "language": "en",
+  "logBufferKB": 6,
+  "climateMode": "off",
   "climateSetpoint": 20,
   "weatherDependentMode": false,
   "holidayMode": false,
@@ -328,7 +308,7 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
 - `mqttserver` (string): MQTT broker IP address or hostname
 - `mqttport` (integer): MQTT broker port (default: 1883)
 - `mqttuser` (string): MQTT username (if authentication enabled)
-- `mqttpass` (string): MQTT password (if authentication enabled)
+- `mqttpass` (string): MQTT password (if authentication enabled; masked when shown)
 - `wifissid` (string): WiFi network name
 - `wifipass` (string): WiFi password (masked as `*****` when shown)
 - `mqttretained` (boolean): Enable/disable retained MQTT messages
@@ -336,90 +316,82 @@ The device configuration is stored in a JSON file on the LittleFS filesystem. Yo
 - `mqttoutsidetemptopic` (string): MQTT topic for outside temperature sensor (leave empty to use the boiler-reported temperature, if available)
 - `debugtomqtt` (boolean): Enable debug messages for all outputs (warning: can cause instability)
 - `infotomqtt` (boolean): Enable info messages for all outputs
-- `inpin` (integer): OpenTherm input pin (default: 4, not configurable in current firmware)
-- `outpin` (integer): OpenTherm output pin (default: 5, not configurable in current firmware)
-- `temppin` (integer): DS18B20 temperature sensor pin (default: 14, not configurable in current firmware)
+- `language` (string): Web interface language, `en` or `nl`.
+- `logBufferKB` (integer): In-memory log buffer size in KB, from 2 to 12; default 6.
 - `climateMode` (string): Thermostat mode ("off", "heat", "cool", "auto")
-- `climateSetpoint` (integer): Target temperature for thermostat mode
+- `climateSetpoint` (number): Target temperature for thermostat mode
 - `weatherDependentMode` (boolean): Enable/disable weather-dependent heating
 - `holidayMode` (boolean): Enable/disable holiday mode (frost protection only)
-- `MinBoilerTemp` (integer): Minimum boiler temperature limit
-- `MaxBoilerTemp` (integer): Maximum boiler temperature limit
-- `minimumTempDifference` (integer): Minimum difference between boiler setpoint and room temperature for heating/cooling. Heating switches off immediately when the difference is no longer exceeded; cooling retains its 10-minute switch-off delay.
-- `FrostProtectionSetPoint` (integer): Temperature threshold for frost protection
-- `BoilerTempAtPlus20` (integer): Boiler temperature at +20°C outside temperature (for weather-dependent mode)
-- `BoilerTempAtMinus10` (integer): Boiler temperature at -10°C outside temperature (for weather-dependent mode)
+- `MinBoilerTemp` (number): Minimum boiler temperature limit
+- `MaxBoilerTemp` (number): Maximum boiler temperature limit
+- `minimumTempDifference` (number): Minimum difference between boiler setpoint and room temperature for heating/cooling. Heating switches off immediately when the difference is no longer exceeded; cooling retains its 10-minute switch-off delay.
+- `FrostProtectionSetPoint` (number): Temperature threshold for frost protection
+- `BoilerTempAtPlus20` (number): Boiler temperature at +20°C outside temperature (for weather-dependent mode)
+- `BoilerTempAtMinus10` (number): Boiler temperature at -10°C outside temperature (for weather-dependent mode)
 - `Curvature` (string): Heating curve adjustment: `none`, `small`, `medium`, `large`, or `extralarge`. The firmware currently saves this as a number but reads a string, so a saved selection resets to `small` after restart.
-- `SwitchHeatingOffAt` (integer): When room temperature is unavailable, disable heating at or above this outside temperature.
-- `ReferenceRoomCompensation` (integer): Adjust setpoint if room temperature deviates from climate setpoint
+- `SwitchHeatingOffAt` (number): When room temperature is unavailable, disable heating at or above this outside temperature.
+- `ReferenceRoomCompensation` (number): Adjust setpoint if room temperature deviates from climate setpoint
 - `BidirectionalReferenceRoomCompensation` (boolean): Also reduce the setpoint when the room is warmer than the climate setpoint.
-- `KP` (integer): PID proportional gain
-- `KI` (float): PID integral gain
-- `KD` (float): PID derivative gain
+- `KP` (number): PID proportional gain
+- `KI` (number): PID integral gain
+- `KD` (number): PID derivative gain
 
 
 ## Troubleshooting
-- **WiFi Connection Issues**: Check RSSI sensor in HA/Domoticz. If low, move device closer to router or use WiFi extender. Connection losses are logged as Info messages.
+- **WiFi Connection Issues**: Check the RSSI sensor in Home Assistant/Domoticz. If the signal is weak, improve coverage near the device. Connection losses are logged as errors. Automatic reconnection based on low RSSI is disabled in the current build; being connected does not mean the strongest mesh access point was selected.
 - **MQTT Connection Problems**: Verify broker settings, credentials, and network connectivity. Check MQTT state in device info. After a reconnect, temperature and command subscriptions may not be restored until the next discovery cycle; restart the device to restore them sooner.
-- **Boiler Not Responding**: Ensure OpenTherm adapter is correctly connected to pins 4 and 5. Check OpenTherm status in device info.
+- **Boiler Not Responding**: Ensure the OpenTherm adapter is correctly connected to GPIO 4 and 5. Check the OpenTherm status in `/GetSensors` or the Sensors panel on the debug page.
 - **OTA Upload Fails**: Ensure device is on same network, IP is correct in platformio.ini, and firewall allows connections.
 - **Time Sync Issues**: Check NTP server accessibility and WiFi connection during sync attempts.
-- **PID Tuning**: If temperature oscillates, adjust KI down or KD up. Monitor logs for PID values on every heartbeat.
+- **PID Tuning**: If temperature oscillates, review the installation and tune the PID parameters carefully. Debug logs show PID values but can be very verbose.
 - **Weather Dependent Mode**: Check the configured MQTT outside-temperature topic or the OT Outside Temperature sensor.
 - **MQTT Discovery Overload**: If the broker disconnects during discovery, check logs for batch publishing status. Discovery processes up to five steps per loop iteration.
 
-## Backup/Restore config
+## Backup and restore
 
 ### Backing up the config
-- Using a browser, navigate to http://domesphelper/config.json. 
-- Copy and past the json and store it on a save position
-- Alternatively you could write a script which does a curl or a wget command to get http://domesphelper/config.json
-- Both the WiFi and MQTT passwords are masked as `*****` in the downloaded file.
+- Open `http://domesphelper.local/config.json` and save the JSON in a safe location.
+- Both the WiFi and MQTT passwords are masked as `*****`. The downloaded file is **not** a complete backup of the credentials; store those separately and securely.
 
 ### Restoring the config
 
 - Before restoring, replace the masked WiFi and MQTT passwords with their actual values. Keep the file private and do not commit it.
-- Upload the saved config.json file on http://domesphelper/upload, then restart the device.
+- Upload `config.json` at `http://domesphelper.local/upload`, then restart the device. Check the heating-curve selection after restarting: see the `Curvature` limitation above.
 
 ## Home Assistant Configuration
 
-You can make a very nice  heating control dashboard (see  example on top of this readme) like this when using home assistant:
+After installing the device and enabling MQTT, add the MQTT integration in Home Assistant. Discovered entities can be used to build a dashboard like the example above. Entity IDs can differ between installations.
 
-### Howto
-- Install the device and connect to MQTT as described above under Installation
-- In Home Assistant:
-  - add the MQTT integration
-  - make sure your room temperature is available in MQTT, e.g. by using the automation below (paragraph sample Automation to export temperature to MQTT), but if the sensor is already on mqtt, you can ofcourse use it's native topic  
-- Configure your dashboard using the dashboard editor (see sample YAML below for the dashboard on top of this page)
-- ofcourse make sure in the settings of this firmware that the MQTT topic is the same as the one as your automation exports the room temperature to.. 
+### Example: publish room temperature to MQTT
 
-#### sample Automation to export temperature to MQTT
+If the room sensor already publishes to MQTT, use its existing topic. Otherwise, adapt this automation: replace `sensor.room_temperature` with your entity and configure `heating/room_temperature` as the room-temperature topic on the device. The automation publishes only numeric values and refreshes the reading every 30 minutes, because the firmware treats MQTT temperatures as stale after one hour. It does not retain readings: after a device restart, run the automation manually or wait for the next update. Use a topic without an old retained message.
 
-```
-alias: <<name of your automation>>
-description: >-
-  <<description of your automation>> 
-triggers:
-  - trigger: state
-    entity_id:
-      - sensor.<<name of your room temperature sensor>>
-conditions:
+```yaml
+alias: Publish room temperature
+trigger:
+  - platform: state
+    entity_id: sensor.room_temperature
+  - platform: time_pattern
+    minutes: "/30"
+  - platform: homeassistant
+    event: start
+condition:
   - condition: template
-    value_template: >-
-      {{ states('<< name of your temperature sensor>>') not in ['unavailable', 'unknown', 'none'] }}
-actions:
-  - action: mqtt.publish
-    metadata: {}
+    value_template: "{{ states('sensor.room_temperature') | is_number }}"
+action:
+  - service: mqtt.publish
     data:
-      topic: <<the topic you want to use for exporting the temperature>>
-      payload: >-
-        { "value": "{{states("sensor.<<name of your temperature sensor>>") }}" }
+      topic: heating/room_temperature
+      payload: "{{ states('sensor.room_temperature') }}"
+      retain: false
 mode: single
 ```
 
-#### Home Assistant Sample Dashboard Configuration YAML
+### Example dashboard configuration
 
-```
+Adapt the entity IDs to those created in your Home Assistant installation. This example omits installation-specific entities shown in the screenshot.
+
+```yaml
 views:
   - title: C.V.
     path: c-v
@@ -445,14 +417,11 @@ views:
               - entity: light.domesphelper_holidaymode
                 icon: mdi:account-group
                 name: Vakantiemodus
-              - entity: >-
-                  switch.werkkast_vloerverwarming_werkkast_vloerverwarming_switch
               - entity: sensor.domesphelper_outside_temperature
                 name: Buitentemperatuur
       - type: entities
         entities:
-          - entity: sensor.garage_pir_garage_garage_pir_garage_temperature_air
-          - entity: climate.domesphelper_boiler_setpoint
+          - entity: sensor.domesphelper_boiler_setpoint_temperature
             icon: mdi:heat-wave
             name: CV warmtevraag
           - entity: binary_sensor.domesphelper_flameactive
@@ -461,7 +430,6 @@ views:
           - entity: binary_sensor.domesphelper_diagnosticactive
           - entity: binary_sensor.domesphelper_frostprotectionactive
           - entity: sensor.domesphelper_modulation
-          - entity: schedule.cv
           - entity: binary_sensor.domesphelper_faultactive
           - entity: sensor.domesphelper_faultcode
         title: CV Sensoren
