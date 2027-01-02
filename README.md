@@ -94,6 +94,7 @@ The thermostat, settings, debug and directory pages show a warning if they canno
 - Allows configuration of MQTT, boiler settings, PID parameters, etc.
 - Supports uploading custom HTML/CSS/JS files to LittleFS filesystem.
 - Provides real-time status and control of the boiler/thermostat.
+- On the settings page, native number controls step adjustable temperatures, reference room compensation, KP and KD by 0.5, and KI by 0.01. More precise values can still be typed; the controls shown depend on the browser.
 - The thermostat shows burner, central heating and hot-water activity, burner modulation, the heating-water setpoint and measured boiler temperature. Unavailable boiler readings are shown as `--`.
 - The thermostat and settings headers show the device's WiFi signal strength, updated with the sensor status. The indicator uses the same signal thresholds and colors as the WiFi network selection dialog; in hotspot mode or when status is unavailable, no signal strength is shown.
 - On iPhone, add the thermostat page to the Home Screen to use it as a standalone web app. Internal navigation stays in the app; upload the current HTML files and `navigation.js` to enable this.

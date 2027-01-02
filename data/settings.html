@@ -91,7 +91,7 @@
         <div class="field-grid">
             <label class="field" data-tip="Temperature measured by the sensor on this device"><span>Thermostat (°C)</span><input type="number" id="thermostattemperature" size="10" disabled></label>
             <label class="field" data-tip="Outside temperature used for heating control"><span>Outside (°C)</span><input type="number" id="outsidetemperature" size="10" disabled></label>
-            <label class="field" data-tip="Desired tap water temperature"><span>Hot water setpoint (°C)</span><input type="number" id="hotwatersetpoint" onchange="onHotWaterChanged()"></label>
+            <label class="field" data-tip="Desired tap water temperature"><span>Hot water setpoint (°C)</span><input type="number" id="hotwatersetpoint" step="0.5" onchange="onHotWaterChanged()"></label>
             <label class="field" data-tip="Current tap water temperature"><span>Hot water actual (°C)</span><input type="number" id="hotwatertemperature" size="10" disabled></label>
             <label class="field" data-tip="Water temperature the boiler is asked to reach"><span>Boiler setpoint (°C)</span><input type="number" id="boilersetpoint" size="10" disabled></label>
             <label class="field" data-tip="Current temperature of the boiler water"><span>Boiler actual (°C)</span><input type="number" id="boilertemperature" size="10" disabled></label>
@@ -174,24 +174,24 @@
         <p class="card-description">Temperature limits and heating behaviour.</p>
         <h3>General</h3>
         <div class="field-grid">
-            <label class="field" data-tip="Lowest water temperature the boiler is asked to deliver"><span>Minimum boiler temp (°C)</span><input type="number" id="MinBoilerTemp" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field" data-tip="Highest water temperature the boiler is asked to deliver"><span>Maximum boiler temp (°C)</span><input type="number" id="MaxBoilerTemp" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field" data-tip="Required difference between boiler setpoint and room temperature before heating or cooling starts"><span>Minimum temp difference (°C)</span><input type="number" id="minimumTempDifference" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field" data-tip="Heat when the room gets colder than this, even if climate control is off"><span>Frost protection setpoint (°C)</span><input type="number" id="FrostProtectionSetPoint" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="Lowest water temperature the boiler is asked to deliver"><span>Minimum boiler temp (°C)</span><input type="number" id="MinBoilerTemp" size="10" step="0.5"></label>
+            <label class="field" data-tip="Highest water temperature the boiler is asked to deliver"><span>Maximum boiler temp (°C)</span><input type="number" id="MaxBoilerTemp" size="10" step="0.5"></label>
+            <label class="field" data-tip="Required difference between boiler setpoint and room temperature before heating or cooling starts"><span>Minimum temp difference (°C)</span><input type="number" id="minimumTempDifference" size="10" step="0.5"></label>
+            <label class="field" data-tip="Heat when the room gets colder than this, even if climate control is off"><span>Frost protection setpoint (°C)</span><input type="number" id="FrostProtectionSetPoint" size="10" step="0.5"></label>
         </div>
         <h3>PID parameters</h3>
         <div class="field-grid">
-            <label class="field" data-tip="How strongly the controller reacts to the current temperature error"><span>Proportional gain (KP)</span><input type="number" id="KP" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field" data-tip="How strongly the controller corrects a lasting temperature error"><span>Integral gain (KI)</span><input type="number" id="KI" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field" data-tip="How strongly the controller responds to the rate of temperature change"><span>Derivative gain (KD)</span><input type="number" id="KD" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="How strongly the controller reacts to the current temperature error"><span>Proportional gain (KP)</span><input type="number" id="KP" size="10" step="0.5"></label>
+            <label class="field" data-tip="How strongly the controller corrects a lasting temperature error"><span>Integral gain (KI)</span><input type="number" id="KI" size="10" step="0.01"></label>
+            <label class="field" data-tip="How strongly the controller responds to the rate of temperature change"><span>Derivative gain (KD)</span><input type="number" id="KD" size="10" step="0.5"></label>
         </div>
         <h3>Weather dependent mode</h3>
         <div class="field-grid">
-            <label class="field" data-tip="Point on the heating curve for mild weather"><span>Boiler temp (°C) at +20 °C outside</span><input type="number" id="BoilerTempAtPlus20" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field" data-tip="Point on the heating curve for cold weather"><span>Boiler temp (°C) at -10 °C outside</span><input type="number" id="BoilerTempAtMinus10" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="Point on the heating curve for mild weather"><span>Boiler temp (°C) at +20 °C outside</span><input type="number" id="BoilerTempAtPlus20" size="10" step="0.5"></label>
+            <label class="field" data-tip="Point on the heating curve for cold weather"><span>Boiler temp (°C) at -10 °C outside</span><input type="number" id="BoilerTempAtMinus10" size="10" step="0.5"></label>
             <label class="field" data-tip="How much the heating curve bends"><span>Curvature</span><select name="Curvature" id="Curvature"><option value="none">None</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extralarge">Extra Large</option></select></label>
-            <label class="field" data-tip="No heating when it is warmer outside than this"><span>Switch heating off at (°C)</span><input type="number" id="SwitchHeatingOffAt" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
-            <label class="field field-wide" data-tip="Extra boiler degrees for each degree the room is below the setpoint"><span>Reference room compensation</span><input type="number" id="ReferenceRoomCompensation" size="10" onClick="this.setSelectionRange(0, this.value.length)"></label>
+            <label class="field" data-tip="No heating when it is warmer outside than this"><span>Switch heating off at (°C)</span><input type="number" id="SwitchHeatingOffAt" size="10" step="0.5"></label>
+            <label class="field field-wide" data-tip="Extra boiler temperature (°C) for each degree the room is below the setpoint"><span>Reference room compensation (°C)</span><input type="number" id="ReferenceRoomCompensation" size="10" step="0.5"></label>
         </div>
         <div class="check-list">
             <label class="check-row" data-tip="Also lower the boiler temperature when the room is warmer than the setpoint"><input type="checkbox" name="BidirectionalReferenceRoomCompensation" id="BidirectionalReferenceRoomCompensation">Bidirectional reference room compensation</label>
@@ -475,7 +475,9 @@
                     document.getElementById('heating').checked = json.CentralHeating;
                     document.getElementById('cooling').checked = json.Cooling;
                     document.getElementById('hotwater').checked = json.HotWater;
-                    document.getElementById('hotwatersetpoint').value = json.DHWSetpoint;
+                    if (document.activeElement !== document.getElementById('hotwatersetpoint')) {
+                        document.getElementById('hotwatersetpoint').value = json.DHWSetpoint;
+                    }
                     document.getElementById('hotwatertemperature').value = json.DhwTemperature;
                     document.getElementById('boilersetpoint').value = json.BoilerSetpoint;
                     document.getElementById('boilertemperature').value = json.BoilerTemperature;
@@ -489,7 +491,9 @@
                     document.getElementById('mqttconnected').checked = mqttConnected;
                     document.getElementById('mqttstate').value = json.MQTTstate;
                     document.getElementById('uptime').value = json.uptime;
-                    document.getElementById('climateSetpoint').value = json.climateSetpoint;
+                    if (document.activeElement !== document.getElementById('climateSetpoint')) {
+                        document.getElementById('climateSetpoint').value = json.climateSetpoint;
+                    }
                     document.getElementById('climateMode').value = json.climateMode;
                     document.getElementById('weatherDependentMode').checked = json.weatherDependentMode;
                     document.getElementById('HolidayMode').checked = json.HolidayMode;
