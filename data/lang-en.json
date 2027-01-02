@@ -1,4 +1,10 @@
 {
+  "Apply": "Apply",
+  "Decrease": "Decrease",
+  "Increase": "Increase",
+  "Enter a valid number.": "Enter a valid number.",
+  "A settings value is unavailable. Reload the page before saving.": "A settings value is unavailable. Reload the page before saving.",
+  "Loading...": "Loading...",
   "Connection to the device lost": "Connection to the device lost",
   "Displayed information may be outdated. Reconnecting automatically.": "Displayed information may be outdated. Reconnecting automatically.",
   "Actual temperature": "Actual temperature",

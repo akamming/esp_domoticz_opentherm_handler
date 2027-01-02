@@ -1,4 +1,10 @@
 {
+  "Apply": "Toepassen",
+  "Decrease": "Verlagen",
+  "Increase": "Verhogen",
+  "Enter a valid number.": "Voer een geldig getal in.",
+  "A settings value is unavailable. Reload the page before saving.": "Een instelwaarde is niet beschikbaar. Laad de pagina opnieuw voordat je opslaat.",
+  "Loading...": "Laden...",
   "Connection to the device lost": "Verbinding met het apparaat verloren",
   "Displayed information may be outdated. Reconnecting automatically.": "De weergegeven informatie kan verouderd zijn. De verbinding wordt automatisch hersteld.",
   "Actual temperature": "Huidige temperatuur",

@@ -50,7 +50,7 @@
         </div>
         <h3>Thermostat</h3>
         <div class="field-grid">
-            <label class="field" data-tip="Desired room temperature"><span>Setpoint (°C)</span><input type="number" id="climateSetpoint" size="10" step="0.5" onchange="onThermostatChanged()"></label>
+            <label class="field" data-tip="Desired room temperature"><span>Setpoint (°C)</span><input type="number" id="climateSetpoint" size="10" step="0.5"></label>
             <label class="field" data-tip="Measured indoor temperature"><span>Actual temperature (°C)</span><input type="number" id="mqtttemperature" size="10" disabled></label>
             <label class="field" data-tip="Temperature from the outside sensor of the boiler"><span>Outside temperature (°C)</span><input type="number" id="otoutsidetemperature" size="10" disabled></label>
             <label class="field" data-tip="Choose off, heating, cooling or automatic control"><span>Mode</span><select name="climateMode" id="climateMode" onchange="onThermostatChanged()">
@@ -91,7 +91,7 @@
         <div class="field-grid">
             <label class="field" data-tip="Temperature measured by the sensor on this device"><span>Thermostat (°C)</span><input type="number" id="thermostattemperature" size="10" disabled></label>
             <label class="field" data-tip="Outside temperature used for heating control"><span>Outside (°C)</span><input type="number" id="outsidetemperature" size="10" disabled></label>
-            <label class="field" data-tip="Desired tap water temperature"><span>Hot water setpoint (°C)</span><input type="number" id="hotwatersetpoint" step="0.5" onchange="onHotWaterChanged()"></label>
+            <label class="field" data-tip="Desired tap water temperature"><span>Hot water setpoint (°C)</span><input type="number" id="hotwatersetpoint" step="0.5"></label>
             <label class="field" data-tip="Current tap water temperature"><span>Hot water actual (°C)</span><input type="number" id="hotwatertemperature" size="10" disabled></label>
             <label class="field" data-tip="Water temperature the boiler is asked to reach"><span>Boiler setpoint (°C)</span><input type="number" id="boilersetpoint" size="10" disabled></label>
             <label class="field" data-tip="Current temperature of the boiler water"><span>Boiler actual (°C)</span><input type="number" id="boilertemperature" size="10" disabled></label>
@@ -233,10 +233,175 @@
             <button type="button" class="settings-button" id="actionDialogConfirm"></button>
         </div>
     </dialog>
+    <dialog class="action-dialog number-dialog" id="numberDialog" aria-labelledby="numberDialogTitle">
+        <div class="number-dialog-header">
+            <h2 id="numberDialogTitle"></h2>
+            <button type="button" class="number-dialog-close" id="numberClose" aria-label="Close">&times;</button>
+        </div>
+        <div class="number-dialog-control">
+            <button type="button" class="settings-button number-step" id="numberDecrease" aria-label="Decrease"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <input type="number" id="numberDialogInput" step="any" inputmode="decimal" required aria-labelledby="numberDialogTitle">
+            <button type="button" class="settings-button number-step" id="numberIncrease" aria-label="Increase"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+        </div>
+        <div class="action-dialog-buttons">
+            <button type="button" class="settings-button" id="numberCancel">Cancel</button>
+            <button type="button" class="settings-button settings-button-primary" id="numberApply">Apply</button>
+        </div>
+    </dialog>
     <script>
         var wifiScanController = null;
         var configReady = false;
         var lastSettingsSensors = null;
+        const numberPickers = {};
+        let editingNumber = null;
+        const numberPickerRanges = {
+            climateSetpoint: [5, 30, 0.5],
+            hotwatersetpoint: [10, 90, 0.5],
+            MinBoilerTemp: [10, 90, 0.5],
+            MaxBoilerTemp: [10, 90, 0.5],
+            minimumTempDifference: [0, 20, 0.5],
+            FrostProtectionSetPoint: [0, 20, 0.5],
+            KP: [0, 50, 0.5],
+            KI: [0, Infinity, 0.01],
+            KD: [0, 5, 0.5],
+            BoilerTempAtPlus20: [10, 90, 0.5],
+            BoilerTempAtMinus10: [10, 90, 0.5],
+            SwitchHeatingOffAt: [0, 35, 0.5],
+            ReferenceRoomCompensation: [0, 30, 0.5]
+        };
+
+        function setNumberPickerValue(id, value) {
+            const picker = numberPickers[id];
+            const number = Number(value);
+            if (value === null || value === undefined || value === '' || !Number.isFinite(number)) {
+                console.error('Invalid value for ' + id, value);
+                return;
+            }
+            const text = String(number);
+            picker.input.value = text;
+            picker.button.disabled = false;
+            updateNumberPickerLabels();
+        }
+
+        function updateNumberPickerLabels() {
+            Object.values(numberPickers).forEach(function (picker) {
+                const label = picker.input.closest('label').querySelector('span').textContent;
+                const value = picker.button.disabled ? t('Loading...') : picker.input.value;
+                picker.button.textContent = value;
+                picker.button.setAttribute('aria-label', label + ': ' + value);
+            });
+            if (editingNumber) {
+                document.getElementById('numberDialogTitle').textContent =
+                    numberPickers[editingNumber].input.closest('label').querySelector('span').textContent;
+            }
+        }
+
+        function initNumberPickers() {
+            Object.keys(numberPickerRanges).forEach(function (id) {
+                const input = document.getElementById(id);
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'number-value-button';
+                button.disabled = true;
+                input.before(button);
+                input.hidden = true;
+                input.step = 'any';
+                numberPickers[id] = {input: input, button: button};
+                button.addEventListener('click', function () { openNumberDialog(id); });
+            });
+            updateNumberPickerLabels();
+        }
+
+        function numberPickerIsEditing(id) {
+            return editingNumber === id;
+        }
+
+        function updateNumberSteps() {
+            const input = document.getElementById('numberDialogInput');
+            const value = input.valueAsNumber;
+            const [min, max] = numberPickerRanges[editingNumber];
+            document.getElementById('numberDecrease').disabled = !Number.isFinite(value) || value <= min;
+            document.getElementById('numberIncrease').disabled = !Number.isFinite(value) || value >= max;
+        }
+
+        function openNumberDialog(id) {
+            editingNumber = id;
+            const input = document.getElementById('numberDialogInput');
+            input.setCustomValidity('');
+            input.value = numberPickers[id].input.value;
+            updateNumberPickerLabels();
+            updateNumberSteps();
+            document.getElementById('numberDialog').showModal();
+            document.getElementById('numberApply').focus();
+        }
+
+        function adjustNumber(direction) {
+            const input = document.getElementById('numberDialogInput');
+            const [min, max, regularStep] = numberPickerRanges[editingNumber];
+            const current = input.valueAsNumber;
+            const fineKI = editingNumber === 'KI' && (current < 0.01 || (current === 0.01 && direction < 0));
+            const step = fineKI ? 0.001 : regularStep;
+            const parts = input.value.toLowerCase().split('e');
+            const decimals = Math.max(0, (parts[0].split('.')[1] || '').length - Number(parts[1] || 0));
+            const stepDecimals = (String(step).split('.')[1] || '').length;
+            let value = Number((current + direction * step).toFixed(Math.min(15, Math.max(decimals, stepDecimals))));
+            if (editingNumber === 'KI' && ((current < 0.01 && value > 0.01) || (current > 0.01 && value < 0.01))) {
+                value = 0.01;
+            }
+            input.value = String(direction < 0 ? Math.max(value, min) : Math.min(value, max));
+            input.setCustomValidity('');
+            updateNumberSteps();
+        }
+
+        initNumberPickers();
+        document.addEventListener('languagechange', updateNumberPickerLabels);
+        document.getElementById('numberDialogInput').addEventListener('input', function () {
+            this.setCustomValidity('');
+            updateNumberSteps();
+        });
+        document.getElementById('numberDialogInput').addEventListener('keydown', function (event) {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            const increase = event.key === 'ArrowUp';
+            const button = document.getElementById(increase ? 'numberIncrease' : 'numberDecrease');
+            if (!button.disabled) adjustNumber(increase ? 1 : -1);
+        });
+        document.getElementById('numberDecrease').addEventListener('click', function () { adjustNumber(-1); });
+        document.getElementById('numberIncrease').addEventListener('click', function () { adjustNumber(1); });
+        document.getElementById('numberCancel').addEventListener('click', function () {
+            document.getElementById('numberDialog').close();
+        });
+        document.getElementById('numberClose').addEventListener('click', function () {
+            document.getElementById('numberDialog').close();
+        });
+        document.getElementById('numberApply').addEventListener('click', function () {
+            const input = document.getElementById('numberDialogInput');
+            if (input.value === '' || !Number.isFinite(input.valueAsNumber)) {
+                input.setCustomValidity(t('Enter a valid number.'));
+                input.reportValidity();
+                return;
+            }
+            const id = editingNumber;
+            setNumberPickerValue(id, input.value);
+            document.getElementById('numberDialog').close();
+            if (id === 'climateSetpoint') onThermostatChanged();
+            if (id === 'hotwatersetpoint') onHotWaterChanged();
+        });
+        document.getElementById('numberDialog').addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                this.close();
+            }
+        });
+        document.getElementById('numberDialog').addEventListener('click', function (event) {
+            if (event.target !== this) return;
+            const bounds = this.getBoundingClientRect();
+            if (event.clientX < bounds.left || event.clientX > bounds.right ||
+                event.clientY < bounds.top || event.clientY > bounds.bottom) {
+                this.close();
+            }
+        });
+        document.getElementById('numberDialog').addEventListener('close', function () { editingNumber = null; });
 
         function updateConnectionLabels(json) {
             document.getElementById('otstatus').textContent = json.OpenThermStatus === 'OK'
@@ -475,8 +640,8 @@
                     document.getElementById('heating').checked = json.CentralHeating;
                     document.getElementById('cooling').checked = json.Cooling;
                     document.getElementById('hotwater').checked = json.HotWater;
-                    if (document.activeElement !== document.getElementById('hotwatersetpoint')) {
-                        document.getElementById('hotwatersetpoint').value = json.DHWSetpoint;
+                    if (!numberPickerIsEditing('hotwatersetpoint')) {
+                        setNumberPickerValue('hotwatersetpoint', json.DHWSetpoint);
                     }
                     document.getElementById('hotwatertemperature').value = json.DhwTemperature;
                     document.getElementById('boilersetpoint').value = json.BoilerSetpoint;
@@ -491,8 +656,8 @@
                     document.getElementById('mqttconnected').checked = mqttConnected;
                     document.getElementById('mqttstate').value = json.MQTTstate;
                     document.getElementById('uptime').value = json.uptime;
-                    if (document.activeElement !== document.getElementById('climateSetpoint')) {
-                        document.getElementById('climateSetpoint').value = json.climateSetpoint;
+                    if (!numberPickerIsEditing('climateSetpoint')) {
+                        setNumberPickerValue('climateSetpoint', json.climateSetpoint);
                     }
                     document.getElementById('climateMode').value = json.climateMode;
                     document.getElementById('weatherDependentMode').checked = json.weatherDependentMode;
@@ -527,18 +692,18 @@
                     document.getElementById('mqttretained').checked = json.mqttretained;
                     document.getElementById('infotomqtt').checked = json.infotomqtt;
                     document.getElementById('debugtomqtt').checked = json.debugtomqtt;
-                    document.getElementById('KP').value = +json.KP;
-                    document.getElementById('KI').value = +json.KI;
-                    document.getElementById('KD').value = +json.KD;
-                    document.getElementById('MinBoilerTemp').value = +json.MinBoilerTemp;
-                    document.getElementById('MaxBoilerTemp').value = +json.MaxBoilerTemp;
-                    document.getElementById('minimumTempDifference').value = +json.minimumTempDifference;
-                    document.getElementById('FrostProtectionSetPoint').value = +json.FrostProtectionSetPoint;
-                    document.getElementById('BoilerTempAtPlus20').value = +json.BoilerTempAtPlus20;
-                    document.getElementById('BoilerTempAtMinus10').value = +json.BoilerTempAtMinus10;
+                    setNumberPickerValue('KP', json.KP);
+                    setNumberPickerValue('KI', json.KI);
+                    setNumberPickerValue('KD', json.KD);
+                    setNumberPickerValue('MinBoilerTemp', json.MinBoilerTemp);
+                    setNumberPickerValue('MaxBoilerTemp', json.MaxBoilerTemp);
+                    setNumberPickerValue('minimumTempDifference', json.minimumTempDifference);
+                    setNumberPickerValue('FrostProtectionSetPoint', json.FrostProtectionSetPoint);
+                    setNumberPickerValue('BoilerTempAtPlus20', json.BoilerTempAtPlus20);
+                    setNumberPickerValue('BoilerTempAtMinus10', json.BoilerTempAtMinus10);
                     document.getElementById('Curvature').value = getCurvatureStringFromInt(json.Curvature);
-                    document.getElementById('SwitchHeatingOffAt').value = +json.SwitchHeatingOffAt;
-                    document.getElementById('ReferenceRoomCompensation').value = +json.ReferenceRoomCompensation;
+                    setNumberPickerValue('SwitchHeatingOffAt', json.SwitchHeatingOffAt);
+                    setNumberPickerValue('ReferenceRoomCompensation', json.ReferenceRoomCompensation);
                     document.getElementById('BidirectionalReferenceRoomCompensation').checked = json.BidirectionalReferenceRoomCompensation;
                     document.getElementById('logBufferKB').value = json.logBufferKB || 6;
                     onmqttenabledchanged();
@@ -630,6 +795,12 @@
             if (!configReady || document.getElementById('language').disabled) {
                 showNotice(t('Settings not saved'), t("Configuration has not loaded. Settings cannot be saved."));
                 return;
+            }
+            for (const [id, picker] of Object.entries(numberPickers)) {
+                if (id !== 'climateSetpoint' && id !== 'hotwatersetpoint' && picker.button.disabled) {
+                    showNotice(t('Settings not saved'), t('A settings value is unavailable. Reload the page before saving.'));
+                    return;
+                }
             }
             var server = document.getElementById('mqttserver').value;
             var usemqtt = document.getElementById('mqttenabled').checked;
