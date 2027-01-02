@@ -1005,6 +1005,12 @@ input:checked + .slider:before {
     margin-top: 14px;
     color: #aa4040;
     font-size: 13px;
+    white-space: pre-line;
+}
+.temperature-source-status {
+    color: #65728a;
+    font-size: 13px;
+    white-space: pre-line;
 }
 .thermo-error:empty {
     display: none;

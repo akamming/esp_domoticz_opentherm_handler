@@ -89,7 +89,7 @@
         </div>
         <div class="check-list">
             <label class="check-row" data-tip="Base the boiler temperature on the outside temperature"><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">Weather dependent mode</label>
-            <label class="check-row" data-tip="Turns climate control off while you are away; frost protection stays active"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
+            <label class="check-row" data-tip="Turns climate control off while you are away; frost protection depends on sensor availability"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
             <label class="check-row" data-tip="Checked while the system heats to protect against freezing"><input type="checkbox" name="FrostProtectionActive" id="FrostProtectionActive" disabled>Frost protection active</label>
         </div>
     </section>
@@ -190,19 +190,21 @@
             ctx.lineWidth = 4;
             ctx.stroke();
             ctx.restore();
-            var actual = parseFloat(document.getElementById('mqtttemperatureLabel').textContent) || 0;
-            var actualAngle = arcStart + (actual / 30) * arcLength;
-            var actualRad = degToRad(actualAngle);
-            ctx.save();
-            ctx.translate(centerX, centerY);
-            ctx.rotate(actualRad);
-            ctx.beginPath();
-            ctx.moveTo(radius - 10, 0);
-            ctx.lineTo(radius + 10, 0);
-            ctx.strokeStyle = '#ff9800';
-            ctx.lineWidth = 4;
-            ctx.stroke();
-            ctx.restore();
+            var actual = parseFloat(document.getElementById('mqtttemperatureLabel').textContent);
+            if (Number.isFinite(actual)) {
+                var actualAngle = arcStart + (actual / 30) * arcLength;
+                var actualRad = degToRad(actualAngle);
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(actualRad);
+                ctx.beginPath();
+                ctx.moveTo(radius - 10, 0);
+                ctx.lineTo(radius + 10, 0);
+                ctx.strokeStyle = '#ff9800';
+                ctx.lineWidth = 4;
+                ctx.stroke();
+                ctx.restore();
+            }
             ctx.font = '32px Arial';
             ctx.fillStyle = arcColor;
             ctx.textAlign = 'center';
@@ -274,17 +276,15 @@
         }
         let lastThermostatSensors = null;
         function updateThermostatError(json) {
-            let errorMsg = "";
+            const errors = [];
             if (json.OpenThermStatus !== "OK") {
-                errorMsg = "No connection to boiler. Please check the OpenTherm wiring and configuration.";
-            } else if (json.MQTTconnected !== "true" || json.MQTTstate !== 0) {
-                errorMsg = "MQTT connection failed. Please check your MQTT settings.";
-            } else if (json.mqttTemperature === 0 || json.mqttTemperature === 99) {
-                errorMsg = "Indoor temperature not found. Please check your MQTT settings.";
-            } else if (json.OutsideTemperature === 0 || json.OutsideTemperature === 99) {
-                errorMsg = "Outdoor temperature not found. Please check your MQTT settings and/or ensure an outdoor sensor is connected to your boiler.";
+                errors.push(t("No connection to boiler. Please check the OpenTherm wiring and configuration."));
             }
-            document.getElementById('errorMessage').textContent = t(errorMsg);
+            if (json.MQTTenabled === true && json.MQTTconnected !== "true" && json.MQTTconnected !== true) {
+                errors.push(t("MQTT connection failed. Please check your MQTT settings."));
+            }
+            errors.push(...temperatureWarnings(json));
+            document.getElementById('errorMessage').textContent = errors.join('\n');
         }
         document.addEventListener('languagechange', function () {
             if (lastThermostatSensors) {
@@ -320,11 +320,14 @@
                     }
                     document.getElementById('climateSetpoint').value = cleanTemp(json.climateSetpoint);
                     document.getElementById('climateMode').value = json.climateMode;
-                    document.getElementById('mqtttemperatureLabel').textContent = cleanTemp(json.mqttTemperature);
-                    document.getElementById('otoutsidetemperatureLabel').textContent = cleanTemp(json.OTOutsideTemperature);
+                    document.getElementById('mqtttemperatureLabel').textContent =
+                        json.RoomTemperatureValid === true ? cleanTemp(json.mqttTemperature) : '--';
+                    document.getElementById('otoutsidetemperatureLabel').textContent =
+                        json.OTOutsideTemperatureValid === true ? cleanTemp(json.OTOutsideTemperature) : '--';
                     document.getElementById('weatherDependentMode').checked = json.weatherDependentMode;
                     document.getElementById('HolidayMode').checked = json.HolidayMode;
                     document.getElementById('FrostProtectionActive').checked = json.FrostProtectionActive;
+                    document.getElementById('FrostProtectionActive').indeterminate = json.RoomTemperatureValid !== true;
                     updateThermostatError(json);
                     drawSetpointRing();
                 } else if (xhttp.readyState == 4) {

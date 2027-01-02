@@ -54,7 +54,7 @@ The thermostat, settings, debug and directory pages show a warning if they canno
 - Subscriptions to temperature topics happen first during discovery.
 - The MQTT packet buffer is 1,024 bytes, including the topic and protocol overhead. PubSubClient discards larger incoming packets without reporting them; keep external temperature and command messages within this limit.
 - Oversized outgoing MQTT packets and failed discovery publishes are logged.
-- After a broker reconnect, non-Domoticz temperature and command subscriptions may not be restored until the next hourly discovery cycle. Restart the device to restore them sooner.
+- After a broker reconnect, discovery, subscriptions and current states are sent again. Failed subscription attempts are logged and retried.
 
 ### Frost Protection
 - When thermostat mode is off or in holiday mode, the controller can request heating below the frost-protection setpoint.
@@ -99,6 +99,7 @@ The thermostat, settings, debug and directory pages show a warning if they canno
 - Thermostat and hot-water controls take effect immediately. Either settings save button saves all configuration changes and restarts the device. MQTT details are initially collapsed when MQTT is disabled.
 - The thermostat shows burner, central heating and hot-water activity, burner modulation, the heating-water setpoint and measured boiler temperature. Unavailable boiler readings are shown as `--`.
 - The thermostat and settings headers show the device's WiFi signal strength, updated with the sensor status. The indicator uses the same signal thresholds and colors as the WiFi network selection dialog; in hotspot mode or when status is unavailable, no signal strength is shown.
+- The thermostat and settings pages show the selected temperature sources and warn when a reading is unavailable, invalid or too old. For MQTT, the displayed age is time since the message was received, not necessarily when the sensor measured it. The warning starts after 15 minutes without a message; the controller itself still uses its existing one-hour timeout and can use an incorrect or stale value.
 - On iPhone, add the thermostat page to the Home Screen to use it as a standalone web app. Internal navigation stays in the app; upload the current HTML files and `navigation.js` to enable this.
 - Choose English or Dutch under **Settings → Language**, then use **Save and Restart**. The language is stored in `config.json` and defaults to English when absent. Translations are editable in `data/lang-en.json` and `data/lang-nl.json`: keys are the original English texts, and placeholders such as `{name}` must be retained. Raw device data and log messages are not translated.
 - Every screen has tooltips: hover or keyboard focus on desktop; on touch devices tap the ⓘ icon (or the status icon or reading itself). This needs `tooltip.js`.
@@ -143,6 +144,7 @@ The following devices are created using MQTT autodiscovery in Domoticz and Home 
 - A Holiday Mode switch: Prevents heating when in thermostat mode (only frost protection)
 - A Weather Dependent Mode switch: When in thermostat mode, decides whether to use the PID regulator or the Weather Dependent mode, where the boiler setpoint is derived from the outside temperature
 - A Reset Device button: Triggers a device reboot (equivalent to HTTP /reset command)
+- `RoomTemperatureAvailable` and `OutsideTemperatureAvailable` binary sensors: Indicate whether a source is available. For MQTT, this checks numeric payload syntax and receipt within 15 minutes, but cannot guarantee the original measurement time or accuracy. The controller's timeout remains one hour.
 - Several sensors containing the state of the heating system
 - WiFi RSSI sensor: Monitors signal strength in dBm
 - Log sensor: Receives debug and info messages from the device
@@ -210,7 +212,7 @@ You can easily upload web interface files (HTML, CSS, JS, etc.) to your device u
 
 **Important:** Uploading a filesystem image replaces the existing LittleFS contents, including `config.json`. A normal firmware upload does not upload the `data` directory or overwrite the filesystem.
 
-To preserve settings when replacing the filesystem, download [http://domesphelper.local/config.json](http://domesphelper.local/config.json) and save it as `data/config.json`. Both passwords in the download are masked: replace `*****` with the actual WiFi and MQTT passwords before uploading the image. Keep the file private and do not commit it. The saved heating curve has a [known restart limitation](#configuration-file-configjson); check it after restarting.
+To preserve settings when replacing the filesystem, download [http://domesphelper.local/config.json](http://domesphelper.local/config.json) and save it as `data/config.json`. Both passwords in the download are masked: replace `*****` with the actual WiFi and MQTT passwords before uploading the image. Keep the file private and do not commit it.
 
 Individual files can be uploaded via `/upload` and managed via `/dir` once `directory.html` and the other GUI files are installed. The upload page remains built into the firmware and is shown for missing pages, so it remains available before the GUI files are uploaded.
 
@@ -233,7 +235,7 @@ After installation, open `http://domesphelper.local` or the device's IP address 
 - Leave the room-temperature topic empty to use a connected DS18B20. Place it where heat from the ESP8266 will not distort the reading.
 - Leave the outside-temperature topic empty to use a valid temperature reported by the boiler, if available. A recent MQTT outside temperature takes precedence; when it is unavailable or over an hour old, the firmware falls back to the boiler reading.
 - Both topics may be empty; two non-empty topics must be different. A configured room MQTT topic does not automatically fall back to the local sensor.
-- Publish only valid numeric temperature values: invalid payloads such as `unavailable` can be interpreted as 0 °C.
+- Publish only valid numeric temperature values. An invalid MQTT payload is reported in the interface and logs, but the existing controller can still interpret it as 0 °C or another incorrect value. The controller's sensor-failure behavior has not been changed.
 - A retained MQTT reading can be old: the firmware starts its freshness timer when it receives the message, not when the sensor originally measured it.
 - MQTT authentication: Enable if your broker requires username/password
 - MQTT persistence: Retain messages for HA/Domoticz
@@ -244,7 +246,7 @@ After installation, open `http://domesphelper.local` or the device's IP address 
 For a Domoticz sensor, one option is to configure the MQTT Client Gateway to publish **Index (with Retain)** and enter the resulting topic, for example `domoticz/out/123`, in the device settings. Configure the MQTT Auto Discovery Client Gateway as well for discovered controls, using the same broker settings. Replace `123` with your sensor's IDX.
 
 ### Boiler settings:
-- MinBoilerTemp & MaxBoilerTemp: Limits for the requested boiler-water setpoint.
+- MinBoilerTemp & MaxBoilerTemp: Limits for the requested boiler-water setpoint. The minimum cannot exceed the maximum.
 - Minimum temp difference: Heating is requested when the calculated boiler setpoint exceeds the room temperature by more than this amount.
 - Frost protection setpoint: When the thermostat is off or in holiday mode, the controller can request heating below this room temperature. See [Frost Protection](#frost-protection) for limitations.
 - PID parameters: The defaults are 30 (KP), 0.01 (KI) and 2.5 (KD). Adjust them only if you know how to tune a [PID controller](https://en.wikipedia.org/wiki/Proportional%E2%80%93integral%E2%80%93derivative_controller).
@@ -263,7 +265,7 @@ For a Domoticz sensor, one option is to configure the MQTT Client Gateway to pub
 - Holiday Mode: Enable/disable holiday mode (frost protection only)
 
 ### Configuration File (config.json)
-The configuration is stored in LittleFS. Normally, use the settings page rather than editing the file. The following example shows the configuration fields as input; replace the placeholders before use and keep credentials private. `Curvature` has a known save/restart limitation described below. See [Backup and restore](#backup-and-restore) for the password-masking limitation.
+The configuration is stored in LittleFS. Normally, use the settings page rather than editing the file. The following example shows the configuration fields as input; replace the placeholders before use and keep credentials private. See [Backup and restore](#backup-and-restore) for the password-masking limitation.
 
 ```json
 {
@@ -328,7 +330,7 @@ The configuration is stored in LittleFS. Normally, use the settings page rather 
 - `FrostProtectionSetPoint` (number): Temperature threshold for frost protection
 - `BoilerTempAtPlus20` (number): Boiler temperature at +20°C outside temperature (for weather-dependent mode)
 - `BoilerTempAtMinus10` (number): Boiler temperature at -10°C outside temperature (for weather-dependent mode)
-- `Curvature` (string): Heating curve adjustment: `none`, `small`, `medium`, `large`, or `extralarge`. The firmware currently saves this as a number but reads a string, so a saved selection resets to `small` after restart.
+- `Curvature` (string or integer): Heating curve adjustment: `none`, `small`, `medium`, `large`, or `extralarge`. The firmware saves the corresponding number (0, 10, 20, 30 or 40) and accepts either representation when reading.
 - `SwitchHeatingOffAt` (number): When room temperature is unavailable, disable heating at or above this outside temperature.
 - `ReferenceRoomCompensation` (number): Adjust setpoint if room temperature deviates from climate setpoint
 - `BidirectionalReferenceRoomCompensation` (boolean): Also reduce the setpoint when the room is warmer than the climate setpoint.
@@ -339,7 +341,7 @@ The configuration is stored in LittleFS. Normally, use the settings page rather 
 
 ## Troubleshooting
 - **WiFi Connection Issues**: Check the RSSI sensor in Home Assistant/Domoticz. If the signal is weak, improve coverage near the device. Connection losses are logged as errors. Automatic reconnection based on low RSSI is disabled in the current build; being connected does not mean the strongest mesh access point was selected.
-- **MQTT Connection Problems**: Verify broker settings, credentials, and network connectivity. Check MQTT state in device info. After a reconnect, temperature and command subscriptions may not be restored until the next discovery cycle; restart the device to restore them sooner.
+- **MQTT Connection Problems**: Verify broker settings, credentials, and network connectivity. Check MQTT state in device info and the logs for subscription errors.
 - **Boiler Not Responding**: Ensure the OpenTherm adapter is correctly connected to GPIO 4 and 5. Check the OpenTherm status in `/GetSensors` or the Sensors panel on the debug page.
 - **OTA Upload Fails**: Ensure device is on same network, IP is correct in platformio.ini, and firewall allows connections.
 - **Time Sync Issues**: Check NTP server accessibility and WiFi connection during sync attempts.
@@ -356,7 +358,7 @@ The configuration is stored in LittleFS. Normally, use the settings page rather 
 ### Restoring the config
 
 - Before restoring, replace the masked WiFi and MQTT passwords with their actual values. Keep the file private and do not commit it.
-- Upload `config.json` at `http://domesphelper.local/upload`, then restart the device. Check the heating-curve selection after restarting: see the `Curvature` limitation above.
+- Upload `config.json` at `http://domesphelper.local/upload`, then restart the device.
 
 ## Home Assistant Configuration
 
@@ -364,7 +366,7 @@ After installing the device and enabling MQTT, add the MQTT integration in Home 
 
 ### Example: publish room temperature to MQTT
 
-If the room sensor already publishes to MQTT, use its existing topic. Otherwise, adapt this automation: replace `sensor.room_temperature` with your entity and configure `heating/room_temperature` as the room-temperature topic on the device. The automation publishes only numeric values and refreshes the reading every 30 minutes, because the firmware treats MQTT temperatures as stale after one hour. It does not retain readings: after a device restart, run the automation manually or wait for the next update. Use a topic without an old retained message.
+If the room sensor already publishes to MQTT, use its existing topic. Otherwise, adapt this automation: replace `sensor.room_temperature` with your entity and configure `heating/room_temperature` as the room-temperature topic on the device. The automation publishes only numeric values and refreshes the reading every five minutes, before the 15-minute availability warning. It does not retain readings: after a device restart, run the automation manually or wait for the next update. Use a topic without an old retained message.
 
 ```yaml
 alias: Publish room temperature
@@ -372,7 +374,7 @@ trigger:
   - platform: state
     entity_id: sensor.room_temperature
   - platform: time_pattern
-    minutes: "/30"
+    minutes: "/5"
   - platform: homeassistant
     event: start
 condition:

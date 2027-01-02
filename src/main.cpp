@@ -25,7 +25,6 @@ Hardware Connections (OpenTherm Adapter (http://ihormelnyk.com/pages/OpenTherm) 
 #include <ArduinoJson.h>          // make JSON payloads
 #include <PubSubClient.h>
 #include "domesphelper.h"               // Set Configuration and default constants
-#include "log_buffer.h"
 #include <LittleFS.h>             // Filesystem
 #include <NTPClient.h>            // for NTP Client
 #include <WiFiUdp.h>              // is needed by NTP client
@@ -48,6 +47,8 @@ const unsigned long WIFI_RSSI_RECONNECT_DELAY_MS = 15UL * 60UL * 1000UL;
 WiFiClient espClient;
 PubSubClient client(espClient);
 String uiLanguage = "en";
+bool mqttSubscriptionFailed = false;
+unsigned long lastMQTTSubscriptionAttempt = 0;
 
 bool mqttConnected() {
   return client.connected();
@@ -58,7 +59,10 @@ int mqttConnectError() {
 }
 
 void mqttSubscribe(const char* topic) {
-  client.subscribe(topic);
+  if (!client.subscribe(topic)) {
+    mqttSubscriptionFailed = true;
+    Error(String(F("Failed to subscribe to MQTT topic: ")) + topic);
+  }
 }
 
 void mqttPoll() {
@@ -120,7 +124,9 @@ bool mqttConnect(const char* server, int port) {
 }
 
 void mqttUnsubscribe(const char* topic) {
-  client.unsubscribe(topic);
+  if (!client.unsubscribe(topic)) {
+    Error(String(F("Failed to unsubscribe from MQTT topic: ")) + topic);
+  }
 }
 
 
@@ -192,6 +198,8 @@ bool mqtt_Flame=true;
 bool mqtt_Fault=true;
 bool mqtt_Diagnostic=true;
 bool mqtt_FrostProtectionActive=true;
+bool mqtt_RoomTemperatureAvailable=false;
+bool mqtt_OutsideTemperatureAvailable=false;
 bool mqtt_Weather_Dependent_Mode=true;
 bool mqtt_Holiday_Mode=true;
 float mqtt_modulation=101;
@@ -279,6 +287,10 @@ bool mqttConnectionLostLogged = false;
 bool wifiConnectionLostLogged = false;
 bool insideTemperatureReceived = false;
 bool outsideTemperatureReceived = false;
+bool mqttRoomPayloadValid = false;
+bool mqttOutsidePayloadValid = false;
+bool mqttRoomPayloadErrorLogged = false;
+bool mqttOutsidePayloadErrorLogged = false;
 bool localTemperatureValid = false;
 bool boilerOutsideTemperatureValid = false;
 bool OTAUpdateInProgress = false;
@@ -452,6 +464,23 @@ void IRAM_ATTR handleInterrupt() {
     ot.handleInterrupt();
 }
 
+bool roomTemperatureAvailable() {
+  return mqtttemptopic.length() == 0 ? localTemperatureValid :
+      insideTemperatureReceived && mqttRoomPayloadValid &&
+      temperatureMessageRecent(millis(), t_last_tempreceived, TEMPERATURE_STATUS_TIMEOUT_MS);
+}
+
+bool mqttOutsideTemperatureFresh() {
+  return mqttoutsidetemptopic.length() > 0 && outsideTemperatureReceived &&
+      millis() - t_last_outsidetempreceived <= MQTTTemperatureTimeoutInMillis;
+}
+
+bool outsideTemperatureAvailable() {
+  return mqttOutsideTemperatureFresh() ?
+      mqttOutsidePayloadValid && temperatureMessageRecent(millis(), t_last_outsidetempreceived, TEMPERATURE_STATUS_TIMEOUT_MS) :
+      boilerOutsideTemperatureValid;
+}
+
 void SendHTTP(String command, String result) {
   JsonDocument json;
 
@@ -481,6 +510,7 @@ void SendHTTP(String command, String result) {
   json[F("ControlledBy")] = F("Climate Mode");
   
   // Add MQTT Connection status 
+  json[F("MQTTenabled")] = usemqtt;
   json[F("MQTTconnected")] = mqttConnected() ? F("true") : F("false");
   json[F("MQTTstate")] = mqttConnectError();
   bool wifiConnected = WiFi.status() == WL_CONNECTED;
@@ -521,6 +551,16 @@ void SendHTTP(String command, String result) {
   json[F("ReturnTemperature")] = float(int(return_Temperature*100))/100;
   json[F("OutsideTemperature")] = float(int(outside_Temperature*100))/100;
   json[F("OTOutsideTemperature")] = float(int(OT_outside_Temperature*100))/100;
+  json[F("OTOutsideTemperatureValid")] = boilerOutsideTemperatureValid;
+  bool mqttOutsideValid = mqttOutsideTemperatureFresh();
+  json[F("OutsideTemperatureValid")] = outsideTemperatureAvailable();
+  json[F("OutsideTemperatureSource")] = mqttOutsideValid ? F("mqtt") :
+                                        (boilerOutsideTemperatureValid ? F("boiler") : F("none"));
+  if (mqttOutsideValid) {
+    json[F("OutsideTemperatureAgeSeconds")] = (millis() - t_last_outsidetempreceived) / 1000;
+  } else {
+    json[F("OutsideTemperatureAgeSeconds")] = nullptr;
+  }
   json[F("Modulation")] = modulation;
   json[F("ModulationValid")] = modulationValid;
   json[F("Pressure")] = pressure;
@@ -531,7 +571,16 @@ void SendHTTP(String command, String result) {
 
   // Add Temp Sensor value
   json[F("ThermostatTemperature")] = float(int((currentTemperature+ThermostatTemperatureCalibration)*100))/100;
+  json[F("ThermostatTemperatureValid")] = localTemperatureValid;
   json[F("mqttTemperature")] = float(int(mqttTemperature*100))/100;
+  bool roomUsesMQTT = mqtttemptopic.length() > 0;
+  json[F("RoomTemperatureValid")] = roomTemperatureAvailable();
+  json[F("RoomTemperatureSource")] = roomUsesMQTT ? F("mqtt") : F("local");
+  if (roomUsesMQTT && insideTemperatureReceived) {
+    json[F("RoomTemperatureAgeSeconds")] = (millis() - t_last_tempreceived) / 1000;
+  } else {
+    json[F("RoomTemperatureAgeSeconds")] = nullptr;
+  }
 
    // Send output
   size_t jsonLen = measureJson(json) + 1;
@@ -945,6 +994,17 @@ void handleSaveConfig() {
     server.send(500, F("text/plain"), Message.c_str());
     return;
   } else {
+    if ((!json[F("MinBoilerTemp")].isNull() && !json[F("MinBoilerTemp")].is<float>()) ||
+        (!json[F("MaxBoilerTemp")].isNull() && !json[F("MaxBoilerTemp")].is<float>())) {
+      server.send_P(400, PSTR("text/plain"), PSTR("Boiler temperature limits must be numbers"));
+      return;
+    }
+    float newMin = json[F("MinBoilerTemp")] | MinBoilerTemp;
+    float newMax = json[F("MaxBoilerTemp")] | MaxBoilerTemp;
+    if (!isfinite(newMin) || !isfinite(newMax) || newMin > newMax) {
+      server.send_P(400, PSTR("text/plain"), PSTR("Minimum boiler temperature must not exceed maximum"));
+      return;
+    }
     if (!json[F("language")].isNull() &&
         (!json[F("language")].is<const char*>() ||
          (json[F("language")] != "en" && json[F("language")] != "nl"))) {
@@ -1236,12 +1296,6 @@ void handleNotFound()
   }
 }
 
-struct CurvatureEntry { int value; const char* name; };
-static const CurvatureEntry curvatureTable[] = {
-  {0,  "none"}, {10, "small"}, {20, "medium"}, {30, "large"}, {40, "extralarge"}
-};
-static const int curvatureTableSize = sizeof(curvatureTable) / sizeof(curvatureTable[0]);
-
 String getCurvatureStringFromInt(int i)
 {
   for (int j = 0; j < curvatureTableSize; j++) {
@@ -1303,7 +1357,12 @@ void readConfig()
         FrostProtectionSetPoint = json[F("FrostProtectionSetPoint")].is<float>() ? json[F("FrostProtectionSetPoint")].as<float>() : DEFAULT_FROSTPROTECTIONSETPOINT;
         BoilerTempAtPlus20 = json[F("BoilerTempAtPlus20")].is<float>() ? json[F("BoilerTempAtPlus20")].as<float>() : DEFAULT_BOILERTEMPATPLUS20;
         BoilerTempAtMinus10 = json[F("BoilerTempAtMinus10")].is<float>() ? json[F("BoilerTempAtMinus10")].as<float>() : DEFAULT_BOILERTEMPATMINUS10;
-        Curvature = getCurvatureIntFromString(json[F("Curvature")].is<String>() ? json[F("Curvature")].as<String>() : String(DEFAULT_CURVATURE_STRING));
+        if (json[F("Curvature")].isNull()) {
+          Curvature = getCurvatureIntFromString(DEFAULT_CURVATURE_STRING);
+        } else if (!readCurvature(json[F("Curvature")], Curvature)) {
+          Error(F("Invalid saved heating curve; using default"));
+          Curvature = getCurvatureIntFromString(DEFAULT_CURVATURE_STRING);
+        }
         SwitchHeatingOffAt = json[F("SwitchHeatingOffAt")].is<float>() ? json[F("SwitchHeatingOffAt")].as<float>() : DEFAULT_SWITCHHEATINGOFFAT;
         ReferenceRoomCompensation = json[F("ReferenceRoomCompensation")].is<float>() ? json[F("ReferenceRoomCompensation")].as<float>() : DEFAULT_REFERENCEROOMCOMPENSATION;
         BidirectionalReferenceRoomCompensation = json[F("BidirectionalReferenceRoomCompensation")].is<bool>() ? json[F("BidirectionalReferenceRoomCompensation")].as<bool>() : DEFAULT_BIDIRECTIONAL_REFERENCEROOMCOMPENSATION;
@@ -1476,6 +1535,8 @@ void CommunicateSteeringVarsToMQTT() {
     UpdateMQTTNumberSensor(I_Name, mqtt_i, I, 0.01);
     UpdateMQTTNumberSensor(D_Name, mqtt_d, D, 0.01);
     UpdateMQTTNumberSensor(WiFi_RSSI_Name, mqtt_wifi_rssi, (float)WiFi.RSSI(), 5.0, false);
+    UpdateMQTTBinarySensor(RoomTemperatureAvailable_Name, mqtt_RoomTemperatureAvailable, roomTemperatureAvailable(), false);
+    UpdateMQTTBinarySensor(OutsideTemperatureAvailable_Name, mqtt_OutsideTemperatureAvailable, outsideTemperatureAvailable(), false);
     UpdateMQTTText(MQTT_TempTopic_Name, mqtt_mqtttemptopic, mqtttemptopic);
     UpdateMQTTText(MQTT_OutsideTempTopic_Name, mqtt_mqttoutsidetemptopic, mqttoutsidetemptopic);
     if (mqtt_Curvature!=Curvature) {
@@ -2200,6 +2261,21 @@ void SetMQTTOutsideTemperature(float value) {
   }
 }
 
+void noteMQTTTemperaturePayload(const String& value, bool outside) {
+  bool& valid = outside ? mqttOutsidePayloadValid : mqttRoomPayloadValid;
+  bool& errorLogged = outside ? mqttOutsidePayloadErrorLogged : mqttRoomPayloadErrorLogged;
+  valid = isNumericTemperature(value.c_str());
+  if (!valid && !errorLogged) {
+    Error(outside ? F("Invalid MQTT outside temperature; controller may use an incorrect value") :
+                    F("Invalid MQTT room temperature; controller may use an incorrect value"));
+    errorLogged = true;
+  } else if (valid && errorLogged) {
+    Info(outside ? F("MQTT outside temperature payload valid again") :
+                   F("MQTT room temperature payload valid again"));
+    errorLogged = false;
+  }
+}
+
 bool HandleDHWMode(const char* mode) 
 {
   bool succeeded=true;
@@ -2339,20 +2415,38 @@ void handleDomoticzOutputTopic(const String& value, const char* payloadstr) {
   int idx = getIdxFromPayload(payloadstr);
   Debug(String(F("Received domoticz device reading: "))+String(idx)+F(",")+payloadstr);
   if (mqtttemptopic.equals(String(idx))) {
+    noteMQTTTemperaturePayload(value, false);
     SetMQTTTemperature(value.toFloat());
   }
   if (mqttoutsidetemptopic.equals(String(idx))) {
+    noteMQTTTemperaturePayload(value, true);
     SetMQTTOutsideTemperature(value.toFloat());
   }
 }
 
 // Generic handler to change an MQTT topic and resubscribe
 bool handleMQTTTopicChange(String& topicVar, const String& newValue) {
-  if (topicVar.length() > 0) {
-    mqttUnsubscribe(topicVar.c_str()); // Unsubscribe from old topic
-  }
+  String previous = topicVar;
   topicVar = newValue;
-  mqttSubscribe(topicVar.c_str());    // Subscribe to new topic
+  if (previous != newValue) {
+    if (&topicVar == &mqtttemptopic) {
+      mqttRoomPayloadValid = false;
+      mqttRoomPayloadErrorLogged = false;
+    } else {
+      mqttOutsidePayloadValid = false;
+      mqttOutsidePayloadErrorLogged = false;
+    }
+  }
+  if (previous.length() > 0 && previous != mqtttemptopic && previous != mqttoutsidetemptopic) {
+    if (previous.toInt() == 0) {
+      mqttUnsubscribe(previous.c_str());
+    } else if (mqtttemptopic.toInt() <= 0 && mqttoutsidetemptopic.toInt() <= 0) {
+      mqttUnsubscribe(domoticzoutputtopic.c_str());
+    }
+  }
+  if (topicVar.length() > 0) {
+    mqttSubscribe(topicVar.toInt() > 0 ? domoticzoutputtopic.c_str() : topicVar.c_str());
+  }
   DelayedSaveConfig();
   return true;
 }
@@ -2447,10 +2541,12 @@ void MQTTcallback(char* topic, byte* payload, unsigned int length) {
 
   // MQTT temperature received
   } else if (topicstr.equals(mqtttemptopic)) {
+    noteMQTTTemperaturePayload(value, false);
     SetMQTTTemperature(value.toFloat()); // Just try to convert
 
   // MQTT outsidetemperature received
   } else if (topicstr.equals(mqttoutsidetemptopic)) {
+    noteMQTTTemperaturePayload(value, true);
     SetMQTTOutsideTemperature(value.toFloat()); // Just try to convert
 
   // Boiler Vars
@@ -2528,14 +2624,10 @@ void reconnect()
       Debug(F("Attempting MQTT connection..."));
       bool mqttconnected = mqttConnect(mqttserver.c_str(), mqttport);
       if (mqttconnected) {
-        if (!firstPublishDone) {
-          sensorIndex = 0; // Reset sensor index for discovery (only on first connect)
-          PublishAllMQTTSensors();
-        }
+        sensorIndex = 0;
+        firstPublishDone = false;
+        PublishAllMQTTSensors();
         Info(F("Succesfully (re)connected, starting operations"));
-        if (mqtttemptopic.toInt()>0 or mqttoutsidetemptopic.toInt()>0) { // apparently it is a domoticz idx. So listen to domoticz/out
-          SubScribeToDomoticz();
-        }  
       } else {
         Error(String(F("MQTT connection failed, rc=")) + String(mqttConnectError()));
       }
@@ -2945,6 +3037,9 @@ String getUptimeString() {
 }
 
 void SubscribeToTempTopics() {
+  if (mqtttemptopic.toInt() > 0 || mqttoutsidetemptopic.toInt() > 0) {
+    SubScribeToDomoticz();
+  }
   if (mqtttemptopic.length()>0 && mqtttemptopic.toInt()==0) {
     Debug(String(F("Subscribing to temperature topic: ")) + mqtttemptopic);
     mqttSubscribe(mqtttemptopic.c_str());
@@ -2959,6 +3054,8 @@ bool PublishAllMQTTSensors()
 {
   isPublishingAllSensors = true;
   if (sensorIndex == 0) {
+    mqttSubscriptionFailed = false;
+    lastMQTTSubscriptionAttempt = millis();
     Info(F("Start publishing MQTT sensors and values"));
   }
   using PublishStep = void (*)();
@@ -3043,6 +3140,14 @@ bool PublishAllMQTTSensors()
     []() {
       PublishMQTTBinarySensor(FrostProtectionActive_Name, "cold");
       UpdateMQTTBinarySensor(FrostProtectionActive_Name, mqtt_FrostProtectionActive, FrostProtectionActive, true);
+    },
+    []() {
+      PublishMQTTBinarySensor(RoomTemperatureAvailable_Name, "None");
+      UpdateMQTTBinarySensor(RoomTemperatureAvailable_Name, mqtt_RoomTemperatureAvailable, roomTemperatureAvailable(), true);
+    },
+    []() {
+      PublishMQTTBinarySensor(OutsideTemperatureAvailable_Name, "None");
+      UpdateMQTTBinarySensor(OutsideTemperatureAvailable_Name, mqtt_OutsideTemperatureAvailable, outsideTemperatureAvailable(), true);
     },
     []() {
       PublishMQTTSwitch(EnableHotWater_Name);
@@ -3170,7 +3275,11 @@ bool PublishAllMQTTSensors()
   }
 
   sensorIndex = 0;
-  Info(F("MQTT sensor publishing completed; all values sent"));
+  if (mqttSubscriptionFailed) {
+    Error(F("MQTT subscriptions incomplete; retrying discovery"));
+  } else {
+    Info(F("MQTT sensor publishing completed; all values sent"));
+  }
   isPublishingAllSensors = false;
   firstPublishDone = true;
   return true;
@@ -3483,7 +3592,8 @@ void loop()
 
     if (networkReady()) {
       // we are connected, check if we have to resend discovery info
-      if (millis()-t_last_mqtt_discovery>MQTTDiscoveryHeartbeatInMillis || sensorIndex > 0)
+      if (millis()-t_last_mqtt_discovery>MQTTDiscoveryHeartbeatInMillis || sensorIndex > 0 ||
+          (mqttSubscriptionFailed && millis()-lastMQTTSubscriptionAttempt>MQTTConnectTimeoutInMillis))
       {
         if (PublishAllMQTTSensors()) {
           t_last_mqtt_discovery = millis();

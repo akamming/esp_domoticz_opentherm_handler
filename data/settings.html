@@ -62,9 +62,11 @@
                 <option value="auto">Auto</option>
             </select></label>
         </div>
+        <p id="temperatureSourceStatus" class="temperature-source-status" role="status"></p>
+        <p id="temperatureWarning" class="thermo-error" role="alert"></p>
         <div class="check-list">
             <label class="check-row" data-tip="Base the boiler temperature on the outside temperature"><input type="checkbox" name="weatherDependentMode" id="weatherDependentMode" onchange="onThermostatChanged()">Weather dependent mode</label>
-            <label class="check-row" data-tip="Turns climate control off while you are away; frost protection stays active"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
+            <label class="check-row" data-tip="Turns climate control off while you are away; frost protection depends on sensor availability"><input type="checkbox" name="HolidayMode" id="HolidayMode" onchange="onThermostatChanged()">Holiday mode</label>
             <div class="read-only-status" data-tip="Active while heating to protect against freezing"><span>Frost protection</span><strong class="status-value" id="FrostProtectionActive">Unavailable</strong></div>
         </div>
     </section>
@@ -422,8 +424,11 @@
             document.getElementById('otstatus').textContent = json.OpenThermStatus === 'OK'
                 ? t('OpenTherm connected') : 'OpenTherm: ' + t(json.OpenThermStatus);
             const mqttConnected = json.MQTTconnected === 'true' || json.MQTTconnected === true;
-            document.getElementById('mqttConnectionText').textContent = t(mqttConnected ? 'MQTT connected' : 'MQTT disconnected');
+            document.getElementById('mqttConnectionText').textContent =
+                t(json.MQTTenabled === false ? 'MQTT disabled' : (mqttConnected ? 'MQTT connected' : 'MQTT disconnected'));
             document.getElementById('controlledby').value = t(json.ControlledBy);
+            renderTemperatureSources(document.getElementById('temperatureSourceStatus'), json);
+            document.getElementById('temperatureWarning').textContent = temperatureWarnings(json).join('\n');
         }
         function updateFaultInfo(json) {
             const fault = readFault(json);
@@ -445,7 +450,7 @@
                 ['cooling', 'Cooling', connected],
                 ['diagnostic', 'Diagnostic', connected],
                 ['hotwater', 'HotWater', connected],
-                ['FrostProtectionActive', 'FrostProtectionActive', true]
+                ['FrostProtectionActive', 'FrostProtectionActive', json.RoomTemperatureValid === true]
             ].forEach(function ([id, key, available]) {
                 const indicator = document.getElementById(id);
                 const known = available && typeof json[key] === 'boolean';
@@ -683,10 +688,11 @@
                     document.getElementById('hotwatertemperature').value = json.DhwTemperature;
                     document.getElementById('boilersetpoint').value = json.BoilerSetpoint;
                     document.getElementById('boilertemperature').value = json.BoilerTemperature;
-                    document.getElementById('thermostattemperature').value = json.ThermostatTemperature;
-                    document.getElementById('outsidetemperature').value = json.OutsideTemperature;
-                    document.getElementById('otoutsidetemperature').value = json.OTOutsideTemperature;
-                    document.getElementById('mqtttemperature').value = json.mqttTemperature;
+                    document.getElementById('thermostattemperature').value =
+                        json.ThermostatTemperatureValid === true ? json.ThermostatTemperature : '';
+                    document.getElementById('outsidetemperature').value = json.OutsideTemperatureValid === true ? json.OutsideTemperature : '';
+                    document.getElementById('otoutsidetemperature').value = json.OTOutsideTemperatureValid === true ? json.OTOutsideTemperature : '';
+                    document.getElementById('mqtttemperature').value = json.RoomTemperatureValid === true ? json.mqttTemperature : '';
                     updateFaultInfo(json);
                     const mqttConnected = json.MQTTconnected === 'true' || json.MQTTconnected === true;
                     document.getElementById('mqttconnected').checked = mqttConnected;
@@ -870,6 +876,10 @@
             obj.KD = +document.getElementById('KD').value;
             obj.MinBoilerTemp = +document.getElementById('MinBoilerTemp').value;
             obj.MaxBoilerTemp = +document.getElementById('MaxBoilerTemp').value;
+            if (obj.MinBoilerTemp > obj.MaxBoilerTemp) {
+                showNotice(t('Settings not saved'), t('Minimum boiler temperature must not exceed maximum.'));
+                return;
+            }
             obj.minimumTempDifference = +document.getElementById('minimumTempDifference').value;
             obj.FrostProtectionSetPoint = +document.getElementById('FrostProtectionSetPoint').value;
             obj.BoilerTempAtPlus20 = +document.getElementById('BoilerTempAtPlus20').value;
@@ -938,7 +948,9 @@
         }
 
         function getCurvatureStringFromInt(i) {
-            if (i == 0) {
+            if (['none', 'small', 'medium', 'large', 'extralarge'].includes(i)) {
+                return i;
+            } else if (i == 0) {
                 return "none";
             } else if (i == 10) {
                 return "small";

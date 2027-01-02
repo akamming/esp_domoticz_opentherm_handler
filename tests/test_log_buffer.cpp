@@ -1,7 +1,12 @@
-#include "../include/log_buffer.h"
-
 #include <cassert>
+#include <cstdint>
 #include <string>
+
+using String = std::string;
+using byte = uint8_t;
+using PGM_P = const char*;
+#define IRAM_ATTR
+#include "../include/domesphelper.h"
 
 int main() {
   LogBuffer<12> logs(64);
